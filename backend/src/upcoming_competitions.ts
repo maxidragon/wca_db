@@ -291,7 +291,7 @@ export function registrationStatus(
 }
 
 // Multi-location competitions have a region instead of a country (XE, XA, …).
-const isMultiCountryRegion = (countryId: string) => countryId.startsWith("X");
+export const isMultiCountryRegion = (countryId: string) => countryId.startsWith("X");
 
 export function filterUpcomingCompetitions(
   competitions: UpcomingCompetition[],

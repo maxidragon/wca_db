@@ -1,5 +1,6 @@
 import { Pool, RowDataPacket } from "mysql2/promise";
 import { STAFF_ASSIGNMENTS } from "./relations";
+import { isMultiCountryRegion } from "./upcoming_competitions";
 
 /** How many entries the "most" lists carry: people competed with, venues and cities. */
 const TOP_LIST_SIZE = 10;
@@ -454,8 +455,9 @@ export async function getPersonProfile(
     ),
   ]);
 
+  // A multi-location competition's region ("Multiple Countries (Europe)") is not a country.
   const countries = groupCompetitions(
-    competitions,
+    competitions.filter((competition) => !isMultiCountryRegion(competition.country_id)),
     (competition) => competition.country_id,
     (competition, count) => ({
       country_id: competition.country_id,

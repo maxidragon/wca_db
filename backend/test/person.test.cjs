@@ -52,7 +52,7 @@ before(async () => {
     "CREATE TABLE ranks_single (person_id VARCHAR(10),event_id VARCHAR(10),best INT,world_rank INT,continent_rank INT,country_rank INT,PRIMARY KEY(person_id,event_id))",
     "CREATE TABLE ranks_average LIKE ranks_single",
     "INSERT INTO continents VALUES ('_Asia','Asia'),('_Europe','Europe')",
-    "INSERT INTO countries VALUES ('China','China','_Asia'),('Poland','Poland','_Europe')",
+    "INSERT INTO countries VALUES ('China','China','_Asia'),('Poland','Poland','_Europe'),('XE','Multiple Countries (Europe)','_Europe')",
     "INSERT INTO events VALUES ('222','2x2x2 Cube',10),('333','3x3x3 Cube',20),('333bf','3x3x3 Blindfolded',30)",
     // Alice's second sub id carries the name and country she competed under before: the
     // profile must report the current ones.
@@ -65,7 +65,8 @@ before(async () => {
        ('Gdansk2025','Gdansk Open 2025','Poland','Gdansk','Port Hall','2025-05-10','2025-05-10',NULL),
        ('Gdansk2026','Gdansk Open 2026','Poland','Gdansk','Port Hall','2026-05-10','2026-05-10',NULL),
        ('Poznan2026','Poznan Open 2026','Poland','Poznan','Fair Hall','2026-06-10','2026-06-10',NULL),
-       ('Lodz2026','Lodz Open 2026','Poland','Lodz','City Hall','2026-07-10','2026-07-10',NULL)`,
+       ('Lodz2026','Lodz Open 2026','Poland','Lodz','City Hall','2026-07-10','2026-07-10',NULL),
+       ('EuroFmc2026','European FMC 2026','XE','Multiple Cities','Many Venues','2026-08-10','2026-08-10',NULL)`,
     // Upcoming and cancelled competitions Cara is assigned to: neither has been delegated.
     `INSERT INTO competitions VALUES
        ('Lublin2099','Lublin Open 2099','Poland','Lublin','Arena','2099-01-10','2099-01-10',NULL),
@@ -149,6 +150,8 @@ before(async () => {
   await add("2025BBBB01", "Warsaw2026", "222", { pos: 5 });
   await add("2025CCCC01", "Warsaw2025", "333", { pos: 6 });
   await add("2025DDDD01", "Beijing2026", "222", { pos: 7, country: "China" });
+  // Dan also sits a competition held across Europe at once, under a region, not a country.
+  await add("2025DDDD01", "EuroFmc2026", "333", { pos: 1, country: "China" });
 
   // Eve competes alone, so her personal records leave Alice's profile untouched. Her first
   // results are records, the final improving on them in the same competition included.
@@ -347,6 +350,15 @@ integration("venues, cities, countries and years are ranked by attendance", asyn
   assert.deepEqual(profile.years, [
     { year: 2026, competitions: 3 },
     { year: 2025, competitions: 1 },
+  ]);
+});
+
+integration("a multi-country region does not count as a country competed in", async () => {
+  const { countries, totals } = await getPersonProfile(pool, "2025DDDD01");
+  assert.equal(totals.competitions, 2);
+  assert.equal(totals.countries, 1);
+  assert.deepEqual(countries, [
+    { country_id: "China", country_name: "China", competitions: 1 },
   ]);
 });
 
