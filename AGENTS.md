@@ -49,6 +49,7 @@ Derived data the features depend on:
 | `qualification_indexes.sql` | the import; deploy reruns it | Qualifications | 503 naming the file |
 | `linkings` | the import, or `compute_linkings.sh [--if-missing] [database]`; deploy runs `--if-missing` | Relations | 503 |
 | `best_ever_ranks` | the import (needs `npm run build` first), or `compute_best_ever_ranks.sh [--if-missing] [database]`; deploy runs `--if-missing` | Best Ever Ranks | 503 |
+| `statistics_defaults` | the import (needs `npm run build` first), or `compute_statistics_defaults.sh [database]`; deploy runs it too, and it only computes what is missing | Statistics (each statistic's default view) | the statistic runs live |
 
 Every derived table is built in the staging database before the swap, so it matches the export it was computed from and is never missing from the live database. The swap is a single `RENAME` of every table, and the rebuild scripts build a `_new` table and rename it into place, so a manual rerun never empties a live table either. Keep new derived tables to the same pattern. Deploys do not import. A new derived table or index therefore needs an idempotent step in `.github/workflows/deploy.yml`, so a database imported before it existed still works. Follow the existing `--if-missing` pattern.
 
