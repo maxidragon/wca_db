@@ -1,12 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
-# Builds the statistics_entries table for an existing database. update_database.sh builds it
-# as part of an import, so a database that has been imported since the table existed never
-# needs this; run it by hand for one that has not.
+# Builds the statistics' derived tables, statistics_entries and statistics_event_bests, for an
+# existing database. update_database.sh builds them as part of an import, so a database that
+# has been imported since the tables existed never needs this; run it by hand for one that
+# has not.
 #
-# --if-missing builds it only when it is absent, which is what a deploy wants: the first
-# deploy of the table backfills it, every later one costs a single query.
+# --if-missing builds each only when it is absent or empty, which is what a deploy wants: the
+# first deploy of a table backfills it, every later one costs a query per table.
 #
 # Usage: ./compute_statistics_entries.sh [--if-missing] [database]
 
@@ -27,18 +28,24 @@ DB_USER="${DB_USER:-root}"
 DB_PASS="${DB_PASS:-}"
 DB_NAME="${1:-${DB_NAME:-wca}}"
 
-if [ "$IF_MISSING" = "1" ]; then
-  # Counts as missing when the table is absent, which errors, or present but empty.
-  EXISTING="$(mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" \
-    -Nse "SELECT COUNT(*) FROM statistics_entries" 2>/dev/null || echo 0)"
-  if [ "${EXISTING:-0}" -gt 0 ]; then
-    echo "Statistics entries already present in $DB_NAME ($EXISTING rows), skipping."
-    exit 0
+build() {
+  local table="$1" file="$2" what="$3"
+  if [ "$IF_MISSING" = "1" ]; then
+    # Counts as missing when the table is absent, which errors, or present but empty.
+    local existing
+    existing="$(mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" \
+      -Nse "SELECT COUNT(*) FROM $table" 2>/dev/null || echo 0)"
+    if [ "${existing:-0}" -gt 0 ]; then
+      echo "$what already present in $DB_NAME ($existing rows), skipping."
+      return
+    fi
   fi
-fi
+  echo "Computing $what in $DB_NAME (this takes a few minutes)..."
+  mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" < "$SCRIPT_DIR/$file"
+  local count
+  count=$(mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" -Nse "SELECT COUNT(*) FROM $table")
+  echo "Done! Computed $count rows of $what."
+}
 
-echo "Computing statistics entries in $DB_NAME (this takes a few minutes)..."
-mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" < "$SCRIPT_DIR/statistics_entries.sql"
-
-COUNT=$(mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" -Nse "SELECT COUNT(*) FROM statistics_entries")
-echo "Done! Computed $COUNT statistics entries."
+build statistics_entries statistics_entries.sql "statistics entries"
+build statistics_event_bests statistics_event_bests.sql "statistics event bests"

@@ -28,6 +28,7 @@ import {
   createStatisticsService,
   StatisticsInputError,
   statisticsEntriesReady,
+  statisticsTablesReady,
 } from "./statistics";
 import {
   createUpcomingCompetitionsService,
@@ -79,7 +80,7 @@ app.get("/api/statistics/options", ensureAuthenticated, async (_req: Request, re
 });
 
 app.get("/api/statistics", ensureAuthenticated, async (req: Request, res: Response) => {
-  if (!(await statisticsEntriesReady(pool))) {
+  if (!(await statisticsTablesReady(pool))) {
     return res.status(503).json({
       error: "Statistics entries not yet computed. Run backend/compute_statistics_entries.sh.",
     });

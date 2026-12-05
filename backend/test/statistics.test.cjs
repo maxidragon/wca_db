@@ -9,6 +9,7 @@ const {
   getStatistics,
   createStatisticsService,
   statisticsEntriesReady,
+  statisticsTablesReady,
   chunkFiltersFor,
   storedChunkKey,
 } = require("../dist/statistics");
@@ -17,21 +18,20 @@ const {
 } = require("../dist/compute_statistics_defaults");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
-// The fixture builds the entry table exactly as an import does, so these tests exercise the
-// statements that actually ship rather than a restatement of them.
+// The fixture builds the derived tables exactly as an import does, so these tests exercise
+// the statements that actually ship rather than a restatement of them.
 const buildStatisticsEntries = async (target) => {
-  const file = readFileSync(
-    path.join(__dirname, "..", "statistics_entries.sql"),
-    "utf8",
-  );
-  for (const statement of file
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("--"))
-    .join("\n")
-    .split(";")
-    .map((part) => part.trim())
-    .filter(Boolean))
-    await target.query(statement);
+  for (const name of ["statistics_entries.sql", "statistics_event_bests.sql"]) {
+    const file = readFileSync(path.join(__dirname, "..", name), "utf8");
+    for (const statement of file
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("--"))
+      .join("\n")
+      .split(";")
+      .map((part) => part.trim())
+      .filter(Boolean))
+      await target.query(statement);
+  }
 };
 const fixtureOptions = {
   statistics: STATISTICS,
@@ -376,6 +376,21 @@ integration(
         "RENAME TABLE statistics_entries_absent TO statistics_entries",
       );
     }
+    // The event bests come from the same script and are reported the same way, but only to
+    // the statistics: the person page reads the entries alone.
+    assert.equal(await statisticsTablesReady(pool), true);
+    await pool.query(
+      "RENAME TABLE statistics_event_bests TO statistics_event_bests_absent",
+    );
+    try {
+      assert.equal(await statisticsTablesReady(pool), false);
+      assert.equal(await statisticsEntriesReady(pool), true);
+    } finally {
+      await pool.query(
+        "RENAME TABLE statistics_event_bests_absent TO statistics_event_bests",
+      );
+    }
+    assert.equal(await statisticsTablesReady(pool), true);
   },
 );
 const run = (q) =>
