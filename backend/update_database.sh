@@ -35,12 +35,14 @@ RANKS_SINGLE_PATH="$TMP_DIR/WCA_export_ranks_single.tsv"
 RANKS_AVERAGE_PATH="$TMP_DIR/WCA_export_ranks_average.tsv"
 INDEX_PATH="$TMP_DIR/deferred_indexes.sql"
 
-# The best ever ranks are built into the staging database by the compiled backend. Check for
-# it now rather than after an hour of importing.
-if [ ! -f "$SCRIPT_DIR/dist/compute_best_ever_ranks.js" ]; then
-  echo "dist/compute_best_ever_ranks.js not found, run npm run build first" >&2
-  exit 1
-fi
+# The best ever ranks and the stored default statistics are built into the staging database
+# by the compiled backend. Check for it now rather than after an hour of importing.
+for compiled in compute_best_ever_ranks.js compute_statistics_defaults.js; do
+  if [ ! -f "$SCRIPT_DIR/dist/$compiled" ]; then
+    echo "dist/$compiled not found, run npm run build first" >&2
+    exit 1
+  fi
+done
 
 mkdir -p "$TMP_DIR"
 # Earlier versions of this script expanded the dump to disk and left it there, ~10 GB.
@@ -236,6 +238,10 @@ step "Computing linkings"
 "$SCRIPT_DIR/compute_linkings.sh" "$NEW_DB_NAME"
 step "Computing best ever ranks"
 "$SCRIPT_DIR/compute_best_ever_ranks.sh" "$NEW_DB_NAME"
+# Last, from the finished tables: the default view of every statistic, so the first visitor
+# after the swap does not wait for one to run. A statistic that fails here only runs live.
+step "Storing default statistics"
+"$SCRIPT_DIR/compute_statistics_defaults.sh" "$NEW_DB_NAME"
 
 step "Swapping the new database in"
 # CREATE IF NOT EXISTS so a first ever run, with no live database to swap out, works too.

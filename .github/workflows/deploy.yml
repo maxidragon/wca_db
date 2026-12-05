@@ -271,6 +271,15 @@ jobs:
           ./compute_best_ever_ranks.sh --if-missing
         working-directory: ./backend
 
+      # Stored default views are keyed on each statistic's query, so a release that changes
+      # one leaves its stored answer unused; this computes the missing ones. Without such a
+      # change it finds every key already stored and returns after a few queries.
+      - name: Ensure default statistics are stored
+        run: |
+          set -a; . "$APP_DIR/.env"; set +a
+          ./compute_statistics_defaults.sh
+        working-directory: ./backend
+
       # Five newest, and never the live release or the one the web server falls back to.
       - name: Prune old releases
         run: |

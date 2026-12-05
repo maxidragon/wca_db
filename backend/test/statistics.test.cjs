@@ -9,7 +9,12 @@ const {
   getStatistics,
   createStatisticsService,
   statisticsEntriesReady,
+  chunkFiltersFor,
+  storedChunkKey,
 } = require("../dist/statistics");
+const {
+  computeStatisticsDefaults,
+} = require("../dist/compute_statistics_defaults");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 // The fixture builds the entry table exactly as an import does, so these tests exercise the
@@ -711,6 +716,11 @@ function fakeStatisticsPool() {
   const pool = {
     async query(sql, params = []) {
       state.statements.push({ sql, params });
+      if (sql.includes("FROM statistics_defaults")) {
+        if (state.storedError) throw state.storedError;
+        const value = state.stored?.[params[0]];
+        return [value === undefined ? [] : [{ value }]];
+      }
       if (sql.includes("WHERE field='export_timestamp'"))
         return [[{ value: state.exportTimestamp }]];
       if (sql.includes("SELECT id, name FROM countries"))
@@ -783,6 +793,57 @@ test("adjacent pages share one computation, concurrent requests share chunks, an
   const empty = await service.get({ page_size: "2", page: "999" });
   assert.deepEqual(empty.rows, []);
   assert.equal(empty.total, 25);
+});
+
+test("a stored default view answers without running the statistic, keyed on export, filters and statement", async () => {
+  const { pool, state, computations } = fakeStatisticsPool();
+  const service = createStatisticsService(pool);
+  const metadata = await service.options();
+  const chunk = chunkFiltersFor(parseStatisticsFilters({}, metadata));
+  const key = storedChunkKey(chunk, metadata);
+  const storedRows = [{ person_id: "stored", rank: 1, count: 7 }];
+  state.stored = {
+    [key]: JSON.stringify({ rows: storedRows, total: 1, filters: chunk }),
+  };
+  const page = await service.get({});
+  assert.equal(computations(), 0);
+  assert.deepEqual(page.rows, storedRows);
+  assert.equal(page.page, 1);
+  // Another export, other filters or another statement never share a key.
+  assert.notEqual(
+    storedChunkKey(chunk, { ...metadata, export_timestamp: "2026-10-01 00:00:00" }),
+    key,
+  );
+  assert.notEqual(
+    storedChunkKey(
+      chunkFiltersFor(parseStatisticsFilters({ gender: "f" }, metadata)),
+      metadata,
+    ),
+    key,
+  );
+  assert.notEqual(
+    storedChunkKey(
+      chunkFiltersFor(
+        parseStatisticsFilters({ statistic: "most-persons" }, metadata),
+      ),
+      metadata,
+    ),
+    key,
+  );
+});
+
+test("without a stored view, or when reading one fails, the statistic runs as before", async () => {
+  const missing = fakeStatisticsPool();
+  const first = await createStatisticsService(missing.pool).get({});
+  assert.equal(missing.computations(), 1);
+  assert.equal(first.rows.length, 25);
+  const failing = fakeStatisticsPool();
+  failing.state.storedError = Object.assign(new Error("no such table"), {
+    code: "ER_NO_SUCH_TABLE",
+  });
+  const second = await createStatisticsService(failing.pool).get({});
+  assert.equal(failing.computations(), 1);
+  assert.deepEqual(second.rows, first.rows);
 });
 
 test("equivalent event selections reuse the same cached query", async () => {
@@ -930,3 +991,62 @@ test("statistics run with split materialization off, so MariaDB 10.5 groups the 
     /^SET STATEMENT [^]*optimizer_switch='split_materialized=off' FOR /,
   );
 });
+
+integration(
+  "stored default views match the live statistics, and a rerun recomputes only what changed",
+  async () => {
+    const quiet = console.log;
+    console.log = () => {};
+    try {
+      await computeStatisticsDefaults(pool);
+      const [stored] = await pool.query(
+        "SELECT statistic, chunk_key FROM statistics_defaults ORDER BY statistic",
+      );
+      assert.deepEqual(
+        stored.map((row) => row.statistic),
+        STATISTICS.map((s) => s.id).sort(),
+      );
+      const service = createStatisticsService(pool);
+      for (const statistic of STATISTICS) {
+        const live = await getStatistics(
+          pool,
+          parseStatisticsFilters({ statistic: statistic.id }, options),
+          options,
+        );
+        const served = await service.get({ statistic: statistic.id });
+        assert.deepEqual(
+          JSON.parse(JSON.stringify(served.rows)),
+          JSON.parse(JSON.stringify(live.rows)),
+          statistic.id,
+        );
+        assert.equal(served.total, live.total, statistic.id);
+      }
+      // Nothing changed: the rerun finds every key and stores nothing new.
+      await computeStatisticsDefaults(pool);
+      const [again] = await pool.query(
+        "SELECT chunk_key FROM statistics_defaults ORDER BY statistic",
+      );
+      assert.deepEqual(again, stored.map(({ chunk_key }) => ({ chunk_key })));
+      // A new export replaces every key and removes the previous ones.
+      await pool.query(
+        "UPDATE wca_statistics_metadata SET value='2026-09-02 00:00:00' WHERE field='export_timestamp'",
+      );
+      try {
+        await computeStatisticsDefaults(pool);
+        const [replaced] = await pool.query(
+          "SELECT chunk_key FROM statistics_defaults",
+        );
+        assert.equal(replaced.length, STATISTICS.length);
+        const previous = new Set(stored.map((row) => row.chunk_key));
+        assert.ok(replaced.every((row) => !previous.has(row.chunk_key)));
+      } finally {
+        await pool.query(
+          "UPDATE wca_statistics_metadata SET value='2026-09-01 00:00:00' WHERE field='export_timestamp'",
+        );
+      }
+    } finally {
+      console.log = quiet;
+      await pool.query("DROP TABLE IF EXISTS statistics_defaults");
+    }
+  },
+);

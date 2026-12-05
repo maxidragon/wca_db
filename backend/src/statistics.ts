@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Pool, RowDataPacket } from "mysql2/promise";
 import { STATISTICS } from "./statistics_catalog";
 
@@ -754,6 +755,57 @@ export async function getStatistics(
   };
 }
 
+// Pages are computed ten at a time: the chunk holding a page is what gets cached, stored
+// and looked up.
+export function chunkFiltersFor(filters: StatisticsFilters): StatisticsFilters {
+  return {
+    ...filters,
+    page: Math.floor((filters.page - 1) / 10) + 1,
+    page_size: filters.page_size * 10,
+  };
+}
+
+// The first chunk of every statistic's default view is computed after each import and
+// stored in `statistics_defaults` (compute_statistics_defaults.sh), so the view a visitor
+// lands on is answered without running the statistic, even right after an import or a
+// restart has emptied the in-memory cache. The key hashes the statement itself as well as
+// the export and the filters, so after a deploy that changes a statistic's query the stored
+// answer from the previous code no longer matches and the statistic runs live instead.
+export function storedChunkKey(
+  chunkFilters: StatisticsFilters,
+  options: StatisticsOptions,
+): string {
+  const query = buildStatisticsQuery(chunkFilters, options);
+  return createHash("sha1")
+    .update(
+      JSON.stringify([
+        options.export_timestamp,
+        chunkFilters,
+        query.sql,
+        query.params,
+      ]),
+    )
+    .digest("hex");
+}
+
+// Only ever a shortcut: a missing table, a missing row or any error means the statistic
+// runs as it would without the stored answers.
+export async function readStoredChunk(
+  pool: Pool,
+  key: string,
+): Promise<Awaited<ReturnType<typeof getStatistics>> | undefined> {
+  try {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SET STATEMENT max_statement_time=${statementTimeout()} FOR SELECT value FROM statistics_defaults WHERE chunk_key=?`,
+      [key],
+    );
+    const value = rows[0]?.value;
+    return typeof value === "string" ? JSON.parse(value) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Results are immutable within a WCA export. Cache ten adjacent pages per query,
 // bounded by row count, and share their computation across concurrent requests.
 export function createStatisticsService(pool: Pool) {
@@ -796,11 +848,7 @@ export function createStatisticsService(pool: Pool) {
     filters: StatisticsFilters,
     metadata: StatisticsOptions,
   ) => {
-    const chunkFilters = {
-      ...filters,
-      page: Math.floor((filters.page - 1) / 10) + 1,
-      page_size: filters.page_size * 10,
-    };
+    const chunkFilters = chunkFiltersFor(filters);
     const key = JSON.stringify([metadata.export_timestamp, chunkFilters]);
     const hit = chunks.get(key);
     if (hit && hit.expires > Date.now()) {
@@ -813,7 +861,12 @@ export function createStatisticsService(pool: Pool) {
       cachedRows -= hit.value.rows.length;
     }
     if (pendingChunks.has(key)) return pendingChunks.get(key)!;
-    const task = getStatistics(pool, chunkFilters, metadata)
+    // Stored answers are keyed on the export, so without its timestamp there is none.
+    const stored = metadata.export_timestamp
+      ? readStoredChunk(pool, storedChunkKey(chunkFilters, metadata))
+      : Promise.resolve(undefined);
+    const task = stored
+      .then((hit) => hit ?? getStatistics(pool, chunkFilters, metadata))
       .then((value) => {
         // An older in-flight export must not repopulate the cache after a refresh.
         if (optionsCache?.value !== metadata) return value;
