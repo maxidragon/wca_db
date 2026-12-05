@@ -78,6 +78,11 @@ export async function computeStatisticsDefaults(pool: Pool): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  // Nobody is waiting on this run, so every statistic gets the statements' ceiling rather
+  // than the timeout sized for a visitor: under the default a minute, the slowest
+  // statistics on a small buffer pool failed to be stored, and those are the ones a
+  // visitor would otherwise wait for.
+  process.env.QUERY_TIMEOUT_SECONDS = "300";
   const pool = mysql.createPool({
     host: process.env.DB_HOST || "localhost",
     user: process.env.DB_USER || "root",

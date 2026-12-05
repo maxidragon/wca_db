@@ -69,17 +69,25 @@ export interface StatisticsFilters {
   page_size: number;
 }
 
-// The entry table is built by the import, so a database imported before it existed has no
-// entries and the statistics that read them would fail with a bare SQL error instead.
-export async function statisticsEntriesReady(pool: Pool): Promise<boolean> {
+// The derived tables are built by the import, so a database imported before one existed
+// lacks it, and whatever reads it would fail with a bare SQL error instead. Both come from
+// compute_statistics_entries.sh, which the 503 names. The person page reads only the
+// entries; the statistics read both.
+async function tablesReady(pool: Pool, tables: string[]): Promise<boolean> {
   try {
     const [[row]] = await pool.query<RowDataPacket[]>(
-      "SELECT 1 AS ok FROM statistics_entries LIMIT 1",
+      `SELECT ${tables.map((table) => `(SELECT 1 FROM ${table} LIMIT 1)`).join(" AND ")} AS ok`,
     );
-    return Boolean(row);
+    return Boolean(row?.ok);
   } catch {
     return false;
   }
+}
+export function statisticsEntriesReady(pool: Pool): Promise<boolean> {
+  return tablesReady(pool, ["statistics_entries"]);
+}
+export function statisticsTablesReady(pool: Pool): Promise<boolean> {
+  return tablesReady(pool, ["statistics_entries", "statistics_event_bests"]);
 }
 
 export async function getStatisticsOptions(
@@ -236,8 +244,10 @@ const preferredType = (event: string): "single" | "average" =>
 export function buildStatisticsQuery(
   f: StatisticsFilters,
   options: StatisticsOptions,
+  penalties?: Record<string, number>,
 ) {
-  const params: (string | number)[] = [];
+  const params: (string | number | null)[] = [];
+  let penaltiesQuery: { sql: string; params: string[] } | undefined;
   // Region means the competitor's country when the result was set for these statistics,
   // and the competition's country for those; every other statistic means the competitor's
   // country today, which is a property of the person rather than of the result.
@@ -356,44 +366,61 @@ export function buildStatisticsQuery(
     case "sum-of-country-ranks": {
       const country = f.statistic === "sum-of-country-ranks";
       const field = country ? "world_rank" : rankField;
-      const regional = country ? "1=1" : regionCondition("pc");
+      const regionalJoins = !country && !world ? currentJoins : "";
       const ids = eventIds.map(() => "?").join(",");
-      params.push(...eventIds);
+      // The rank set the sums are taken over, and the parameters its WHERE reads, in order.
+      const regionalWhere = () => {
+        const regionParams: string[] = [];
+        let condition = "1=1";
+        if (!country && !world) {
+          condition = `pc.${regionInfo.kind === "continent" ? "continent_id" : "id"}=?`;
+          regionParams.push(f.region);
+        }
+        return {
+          where: `${condition} AND r.event_id IN (${ids}) AND r.${field}>0`,
+          params: [...regionParams, ...eventIds],
+        };
+      };
+      // A competitor missing an event is counted one past its last regional rank. Those
+      // penalties are read by their own statement first (penaltiesQuery, run by
+      // getStatistics) and come in here as parameters. Worked out inside this statement they
+      // cost two more passes over the rank set and a join of every rank back to them, which
+      // was most of the statistic's time. Without them, as for the cache key, the statement
+      // is the same with NULL in their place.
+      const penalty = (id: string) => penalties?.[id] ?? null;
+      const penaltyTotal = eventIds.reduce(
+        (total, id) => total + (penalty(id) ?? 0),
+        0,
+      );
+      const rankSet = regionalWhere();
+      penaltiesQuery = {
+        sql: `SELECT r.event_id, MAX(r.${field})+1 AS penalty FROM ranks_${f.type} r ${regionalJoins} WHERE ${rankSet.where} GROUP BY r.event_id`,
+        params: rankSet.params,
+      };
       const genderCondition = f.gender === "all" ? "1=1" : "p.gender=?";
-      if (f.gender !== "all") params.push(f.gender);
+      params.push(...rankSet.params);
+      if (country && f.gender !== "all") params.push(f.gender);
+      const entries = country
+        ? `SELECT p.country_id AS entity_id,r.event_id,MIN(r.world_rank) AS event_rank
+           FROM ranks_${f.type} r JOIN persons p ON p.wca_id=r.person_id AND p.sub_id=1
+           WHERE ${rankSet.where} AND ${genderCondition}${f.gender === "all" ? " AND r.country_rank=1" : ""}
+           GROUP BY p.country_id,r.event_id`
+        : `SELECT r.person_id AS entity_id,r.event_id,r.${field} AS event_rank FROM ranks_${f.type} r ${regionalJoins} WHERE ${rankSet.where}`;
+      params.push(penaltyTotal);
+      for (const id of eventIds) params.push(id, penalty(id));
+      for (const id of eventIds) params.push(penalty(id));
+      if (!country && f.gender !== "all") params.push(f.gender);
       const perEvent = eventIds.map(
         (id) =>
           `MAX(CASE WHEN event_id='${id}' THEN event_rank END) AS \`${id}\``,
       );
-      const penaltyColumns = eventIds.map(
-        (id) =>
-          `MAX(CASE WHEN event_id='${id}' THEN penalty END) AS penalty_${id}`,
-      );
-      const regionalJoins = !country && !world ? currentJoins : "";
-      // Aggregate numeric ranks before attaching names. Materialize the penalty vector
-      // once, instead of repeating regional scans for every event and every competitor.
-      sql = `WITH regional AS (
-        SELECT r.person_id,r.event_id,r.${field} AS event_rank,r.country_rank
-        FROM ranks_${f.type} r ${regionalJoins}
-        WHERE ${regional} AND r.event_id IN (${ids}) AND r.${field}>0
-      ), penalties AS (
-        SELECT event_id, MAX(event_rank)+1 AS penalty FROM regional GROUP BY event_id
-      ), penalty_totals AS (
-        SELECT SUM(penalty) AS total,${penaltyColumns.join(",")} FROM penalties
-      ), entries AS (
-        ${
-          country
-            ? `SELECT p.country_id AS entity_id,r.event_id,MIN(r.event_rank) AS event_rank
-             FROM regional r JOIN persons p ON p.wca_id=r.person_id AND p.sub_id=1
-             WHERE ${genderCondition}${f.gender === "all" ? " AND r.country_rank=1" : ""}
-             GROUP BY p.country_id,r.event_id`
-            : "SELECT person_id AS entity_id,event_id,event_rank FROM regional"
-        }
+      sql = `WITH entries AS (
+        ${entries}
       ), sums AS (
         SELECT entity_id AS ${country ? "country_id" : "person_id"},
-          MAX(pt.total)+SUM(event_rank-penalty) AS sum,${perEvent.join(",")},
-          ${eventIds.map((id) => `MAX(pt.penalty_${id}) AS penalty_${id}`).join(",")}
-        FROM entries JOIN penalties USING(event_id) CROSS JOIN penalty_totals pt GROUP BY entity_id
+          ?+SUM(event_rank-CASE event_id ${eventIds.map(() => "WHEN ? THEN ?").join(" ")} END) AS sum,${perEvent.join(",")},
+          ${eventIds.map((id) => `? AS penalty_${id}`).join(",")}
+        FROM entries GROUP BY entity_id
       ) SELECT r.*,${country ? "pc.name AS country_name FROM sums r JOIN countries pc ON pc.id=r.country_id" : `p.name AS person_name,pc.name AS country_name FROM sums r ${currentJoins} WHERE ${genderCondition}`}`;
       columns = [
         ...(country ? [countryColumn] : [personColumn, countryColumn]),
@@ -521,17 +548,22 @@ export function buildStatisticsQuery(
       resultType =
         f.statistic === "record-missers" ? f.type : preferredType(f.events[0]);
       const value = resultType === "single" ? "best" : "average";
+      // statistics_event_bests holds each competitor's best per event and nationality at the
+      // time, with the disqualifying finishes already flagged (statistics_event_bests.sql),
+      // so both sides read one index range of the event rather than all its results.
       const disqualifying =
         f.statistic === "record-missers"
-          ? `COALESCE(x.regional_${resultType}_record,'')<>''`
-          : `x.round_type_id IN ('c','f') AND x.best>0 AND x.pos<=${f.statistic === "uncrowned-kings" ? 1 : 3}`;
+          ? `x.${resultType}_record=1`
+          : f.statistic === "uncrowned-kings"
+            ? "x.won_final=1"
+            : "x.podium_final=1";
       const where = rowConditions({ extras: [`r.${value}>0`], year: false });
-      // Collect the competitors to exclude in one pass over the event's results. As a
-      // correlated NOT EXISTS this ran once per result of every candidate instead.
+      // Collect the competitors to exclude in one pass over the event. As a correlated
+      // NOT EXISTS this ran once per candidate instead.
       params.push(f.events[0]);
       const disqualifiedRegion = world ? "" : ` AND ${regionCondition("xc")}`;
-      const disqualified = `SELECT x.person_id FROM results x${world ? "" : " JOIN countries xc ON xc.id=x.country_id"} WHERE x.event_id=? AND ${disqualifying}${disqualifiedRegion}`;
-      const bests = `SELECT r.person_id, MAX(r.event_id) AS event_id, MIN(r.${value}) AS value FROM results r ${rowJoins()} WHERE ${where} AND r.person_id NOT IN (${disqualified}) GROUP BY r.person_id`;
+      const disqualified = `SELECT x.person_id FROM statistics_event_bests x${world ? "" : " JOIN countries xc ON xc.id=x.country_id"} WHERE x.event_id=? AND ${disqualifying}${disqualifiedRegion}`;
+      const bests = `SELECT r.person_id, MAX(r.event_id) AS event_id, MIN(r.${value}) AS value FROM statistics_event_bests r ${rowJoins()} WHERE ${where} AND r.person_id NOT IN (${disqualified}) GROUP BY r.person_id`;
       sql = withPersonNames(bests);
       columns = [personColumn, countryColumn, resultColumn];
       order = "value ASC";
@@ -697,6 +729,7 @@ export function buildStatisticsQuery(
     resultType,
     countSql: `WITH standings AS (${sql}) SELECT COUNT(*) AS total FROM standings`,
     countParams: params,
+    penaltiesQuery,
   };
 }
 
@@ -705,7 +738,20 @@ export async function getStatistics(
   filters: StatisticsFilters,
   options: StatisticsOptions,
 ) {
-  const query = buildStatisticsQuery(filters, options);
+  let query = buildStatisticsQuery(filters, options);
+  if (query.penaltiesQuery) {
+    const [penaltyRows] = await pool.query<RowDataPacket[]>(
+      statisticsStatement(query.penaltiesQuery.sql),
+      query.penaltiesQuery.params,
+    );
+    query = buildStatisticsQuery(
+      filters,
+      options,
+      Object.fromEntries(
+        penaltyRows.map((row) => [String(row.event_id), Number(row.penalty)]),
+      ),
+    );
+  }
   const [rows] = await pool.query<RowDataPacket[]>(
     statisticsStatement(query.sql),
     query.params,
