@@ -87,7 +87,11 @@ export function statisticsEntriesReady(pool: Pool): Promise<boolean> {
   return tablesReady(pool, ["statistics_entries"]);
 }
 export function statisticsTablesReady(pool: Pool): Promise<boolean> {
-  return tablesReady(pool, ["statistics_entries", "statistics_event_bests"]);
+  return tablesReady(pool, [
+    "statistics_entries",
+    "statistics_event_bests",
+    "statistics_placings",
+  ]);
 }
 
 export async function getStatisticsOptions(
@@ -480,7 +484,9 @@ export function buildStatisticsQuery(
       break;
     }
     case "medal-collection": {
-      const medals = `SELECT r.person_id, SUM(r.pos=1) AS gold, SUM(r.pos=2) AS silver, SUM(r.pos=3) AS bronze, COUNT(*) AS count FROM results r ${rowJoins()} WHERE ${rowConditions({ extras: [finalCondition, "r.pos<=3"] })} GROUP BY r.person_id`;
+      // statistics_placings holds only the results placed first to fourth, with the columns
+      // read here (statistics_placings.sql), so this reads a seventh of the export.
+      const medals = `SELECT r.person_id, SUM(r.pos=1) AS gold, SUM(r.pos=2) AS silver, SUM(r.pos=3) AS bronze, COUNT(*) AS count FROM statistics_placings r ${rowJoins()} WHERE ${rowConditions({ extras: [finalCondition, "r.pos<=3"] })} GROUP BY r.person_id`;
       sql = withPersonNames(medals);
       columns = [
         personColumn,
@@ -495,7 +501,8 @@ export function buildStatisticsQuery(
       break;
     }
     case "most-pos": {
-      const places = `SELECT r.person_id, COUNT(*) AS count FROM results r ${rowJoins()} WHERE ${rowConditions({ extras: [`r.pos=${f.pos}`, ...(f.include_dnf ? [] : ["r.best>0"])] })} GROUP BY r.person_id`;
+      // Places 2 to 4, all in statistics_placings; see medal-collection.
+      const places = `SELECT r.person_id, COUNT(*) AS count FROM statistics_placings r ${rowJoins()} WHERE ${rowConditions({ extras: [`r.pos=${f.pos}`, ...(f.include_dnf ? [] : ["r.best>0"])] })} GROUP BY r.person_id`;
       sql = withPersonNames(places);
       break;
     }

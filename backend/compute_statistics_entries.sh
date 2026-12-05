@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-# Builds the statistics' derived tables, statistics_entries and statistics_event_bests, for an
-# existing database. update_database.sh builds them as part of an import, so a database that
+# Builds the statistics' derived tables, statistics_entries, statistics_event_bests and
+# statistics_placings, for an existing database. update_database.sh builds them as part of an import, so a database that
 # has been imported since the tables existed never needs this; run it by hand for one that
 # has not.
 #
@@ -49,3 +49,4 @@ build() {
 
 build statistics_entries statistics_entries.sql "statistics entries"
 build statistics_event_bests statistics_event_bests.sql "statistics event bests"
+build statistics_placings statistics_placings.sql "statistics placings"

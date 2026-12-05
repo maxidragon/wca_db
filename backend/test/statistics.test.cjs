@@ -21,7 +21,11 @@ const path = require("node:path");
 // The fixture builds the derived tables exactly as an import does, so these tests exercise
 // the statements that actually ship rather than a restatement of them.
 const buildStatisticsEntries = async (target) => {
-  for (const name of ["statistics_entries.sql", "statistics_event_bests.sql"]) {
+  for (const name of [
+    "statistics_entries.sql",
+    "statistics_event_bests.sql",
+    "statistics_placings.sql",
+  ]) {
     const file = readFileSync(path.join(__dirname, "..", name), "utf8");
     for (const statement of file
       .split("\n")
@@ -94,6 +98,7 @@ test("the aggregation joins only the tables a filter or an output value reads", 
       Math.max(
         sql.indexOf("FROM results r"),
         sql.indexOf("FROM statistics_entries e"),
+        sql.indexOf("FROM statistics_placings r"),
       ),
       sql.indexOf("GROUP BY"),
     );
@@ -110,8 +115,11 @@ test("the aggregation joins only the tables a filter or an output value reads", 
     );
   assert.match(attendance, /JOIN persons p ON p\.wca_id=s\.person_id/);
   assert.match(attendance, /JOIN countries pc ON pc\.id=p\.country_id/);
-  // Statistics that need a result column the entries do not carry still read results.
-  assert.match(build({ statistic: "medal-collection" }), /FROM results r/);
+  // Statistics that need a result column the entries do not carry read results, or the
+  // slice of it they can use: medals read only the results placed first to fourth.
+  assert.match(build({ statistic: "medal-collection" }), /FROM statistics_placings r/);
+  assert.match(build({ statistic: "most-pos" }), /FROM statistics_placings r/);
+  assert.match(build({ statistic: "best-podiums" }), /FROM results r/);
   for (const table of ["persons", "countries", "competitions"])
     assert.ok(
       !scan(build({ statistic: "medal-collection" })).includes(`JOIN ${table}`),
@@ -388,6 +396,17 @@ integration(
     } finally {
       await pool.query(
         "RENAME TABLE statistics_event_bests_absent TO statistics_event_bests",
+      );
+    }
+    await pool.query(
+      "RENAME TABLE statistics_placings TO statistics_placings_absent",
+    );
+    try {
+      assert.equal(await statisticsTablesReady(pool), false);
+      assert.equal(await statisticsEntriesReady(pool), true);
+    } finally {
+      await pool.query(
+        "RENAME TABLE statistics_placings_absent TO statistics_placings",
       );
     }
     assert.equal(await statisticsTablesReady(pool), true);
