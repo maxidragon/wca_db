@@ -412,6 +412,29 @@ integration(
     assert.equal(await statisticsTablesReady(pool), true);
   },
 );
+integration(
+  "years are offered only where a competition has results",
+  async () => {
+    // 2024 has only a competition without results, 2026 gains one beside those with
+    // results, and the far-future one has none yet.
+    const extra = [
+      ["NoResults2024", "2024-05-01"],
+      ["NoResults2026", "2026-01-01"],
+      ["Upcoming2099", "2099-01-01"],
+    ];
+    await pool.query(
+      "INSERT INTO competitions (id,name,country_id,start_date,end_date) VALUES ?",
+      [extra.map(([id, date]) => [id, id, "Poland", date, date])],
+    );
+    try {
+      assert.deepEqual((await getStatisticsOptions(pool)).years, [2026, 2025]);
+    } finally {
+      await pool.query("DELETE FROM competitions WHERE id IN (?)", [
+        extra.map(([id]) => id),
+      ]);
+    }
+  },
+);
 const run = (q) =>
   getStatistics(pool, parseStatisticsFilters(q, options), options);
 integration(
