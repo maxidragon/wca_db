@@ -112,6 +112,7 @@ test("the Query Tool stays off without a query user of its own", () => {
   assert.equal(config.options.user, "wca_query");
   assert.equal(config.options.password, "query-secret");
   assert.equal(config.options.database, "wca");
+  assert.equal(config.options.dateStrings, true);
 });
 
 test("every statement a user query sends runs under the time limit, DESC included", async () => {
@@ -175,6 +176,25 @@ test("the query user reads the app database, paginated", { skip: !socket }, asyn
     (await getSchema(queryPool)).persons.columns.map((c) => c.name),
     ["wca_id", "name", "country_id"],
   );
+});
+
+test("dates and times come back as stored, whatever the backend's time zone", { skip: !socket }, async () => {
+  const pool = mysql.createPool({
+    ...queryPoolConfig({ QUERY_DB_USER: queryUser, QUERY_DB_PASS: queryPassword, DB_NAME: database }).options,
+    host: undefined,
+    socketPath: socket,
+  });
+  try {
+    const { rows } = await runUserQuery(
+      pool,
+      "SELECT CAST('2020-01-02' AS DATE) AS day, CAST('2020-01-02 03:04:05' AS DATETIME) AS moment LIMIT 1",
+      1,
+      50,
+    );
+    assert.deepEqual({ ...rows[0] }, { day: "2020-01-02", moment: "2020-01-02 03:04:05" });
+  } finally {
+    await pool.end();
+  }
 });
 
 test("the query user holds SELECT on the app database and nothing else", { skip: !socket }, async () => {

@@ -46,6 +46,9 @@ export function queryPoolConfig(env: NodeJS.ProcessEnv = process.env): QueryPool
       database: env.DB_NAME || "wca",
       waitForConnections: true,
       connectionLimit: 10,
+      // Dates and times as the database stores them. Parsed into a JS Date they would reach the
+      // page as a UTC timestamp, and a DATE would shift to the day before on a server east of UTC.
+      dateStrings: true,
     },
   };
 }
