@@ -80,6 +80,10 @@ function hasDuplicateColumnNames(fields: mysql.FieldPacket[] | undefined): boole
 const DUPLICATE_COLUMNS_ERROR =
   "Query cannot have two identical column names. Please use AS to alias them.";
 
+// The most rows one page may hold: a page is built in memory whole, so its size is bounded like
+// every other result the backend serves. The page itself asks for 20.
+export const MAX_PAGE_SIZE = 100;
+
 export interface UserQueryResult {
   rows: RowDataPacket[];
   page: number;
@@ -98,6 +102,12 @@ export async function runUserQuery(
   pageSize: number,
   log: (sql: string) => void = () => {}
 ): Promise<UserQueryResult> {
+  if (!Number.isInteger(page) || page < 1) {
+    throw new QueryInputError("page must be a whole number of at least 1");
+  }
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+    throw new QueryInputError(`pageSize must be a whole number from 1 to ${MAX_PAGE_SIZE}`);
+  }
   if (!validateQuery(q)) {
     throw new QueryInputError(
       "Only SELECT (with optional WITH) and DESC/DESCRIBE statements allowed"
