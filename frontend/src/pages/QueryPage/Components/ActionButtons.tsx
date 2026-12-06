@@ -1,4 +1,4 @@
-import { BiTrash, BiShareAlt } from "react-icons/bi";
+import { BiTrash, BiShareAlt, BiDownload } from "react-icons/bi";
 import type { QueryResultRow } from "../QueryPage";
 
 interface ActionButtonsProps {
@@ -13,8 +13,12 @@ interface ActionButtonsProps {
   setPage: (page: number) => void;
   setTotal: (total: number) => void;
   setParamValues: (params: Record<string, string>) => void;
+  setExecutedQuery: (query: string | null) => void;
   handleExecute: (page: number) => void;
   handleShare: () => void;
+  canExport: boolean;
+  isExporting: boolean;
+  handleExport: () => void;
 }
 
 const ActionButtons = (
@@ -30,8 +34,12 @@ const ActionButtons = (
         setPage,
         setTotal,
         setParamValues,
+        setExecutedQuery,
         handleExecute,
         handleShare,
+        canExport,
+        isExporting,
+        handleExport,
     }: ActionButtonsProps,
 ) => {
   return (
@@ -67,6 +75,7 @@ const ActionButtons = (
           setPage(1);
           setTotal(0);
           setParamValues({});
+          setExecutedQuery(null);
         }}
         disabled={isLoading}
       >
@@ -79,6 +88,15 @@ const ActionButtons = (
       >
         <BiShareAlt />
         Share
+      </button>
+      <button
+        className="px-4 py-2 bg-gray-700 text-white rounded hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1"
+        onClick={handleExport}
+        disabled={!canExport || !token || isLoading || isExporting}
+        title="Download every row of the last executed query as CSV"
+      >
+        <BiDownload />
+        {isExporting ? "Exporting..." : "Export CSV"}
       </button>
     </div>
   );

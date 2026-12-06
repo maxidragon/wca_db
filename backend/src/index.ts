@@ -11,11 +11,13 @@ import { bestEverRanksReady, getBestEverRanks } from "./best_ever_ranks";
 import { getPersonProfile, getPersonResults } from "./person";
 import { getNemeses, NEMESIS_REGIONS, type NemesisRegion } from "./nemeses";
 import {
+  exportUserQuery,
   getSchema,
   isQueryTimeout,
   QUERY_TIMEOUT_SECONDS,
   queryPoolConfig,
   runUserQuery,
+  toCsv,
 } from "./query_tool";
 import {
   createQualificationsService,
@@ -498,6 +500,23 @@ app.get("/api/upcoming-competitions", ensureAuthenticated, async (req: Request, 
 });
 
 app.post("/auth/wca/login", loginWithWca);
+function queryRequester(req: Request): string {
+  const userData = req.user as { wcaUserId: number; username: string };
+  return `user ${userData.wcaUserId} (${userData.username})`;
+}
+
+/** `what` names the work that ran out of time, for the message: "running it", "exporting it". */
+function sendQueryError(res: Response, err: any, requestedBy: string, what: string) {
+  if (isQueryTimeout(err)) {
+    console.log(`Query cancelled after ${QUERY_TIMEOUT_SECONDS}s, requested by ${requestedBy}`);
+    return res.status(400).json({
+      code: "QUERY_TIMEOUT",
+      error: `Query cancelled: ${what} took longer than the ${QUERY_TIMEOUT_SECONDS} second limit. Narrow it down (a WHERE clause, fewer joins, a LIMIT) and try again.`,
+    });
+  }
+  res.status(400).json({ error: err.message });
+}
+
 app.post(
   "/api/query",
   ensureAuthenticated,
@@ -508,9 +527,7 @@ app.post(
     // Left out, they default; given, they must be valid, which runUserQuery checks.
     const page = req.body.page === undefined ? 1 : Number(req.body.page);
     const pageSize = req.body.pageSize === undefined ? 50 : Number(req.body.pageSize);
-
-    const userData = req.user as { wcaUserId: number; username: string };
-    const requestedBy = `user ${userData.wcaUserId} (${userData.username})`;
+    const requestedBy = queryRequester(req);
 
     try {
       res.json(
@@ -519,14 +536,31 @@ app.post(
         )
       );
     } catch (err: any) {
-      if (isQueryTimeout(err)) {
-        console.log(`Query cancelled after ${QUERY_TIMEOUT_SECONDS}s, requested by ${requestedBy}`);
-        return res.status(400).json({
-          code: "QUERY_TIMEOUT",
-          error: `Query cancelled: running it (including counting its total rows) took longer than the ${QUERY_TIMEOUT_SECONDS} second limit. Narrow it down (a WHERE clause, fewer joins, a LIMIT) and try again.`,
-        });
-      }
-      res.status(400).json({ error: err.message });
+      sendQueryError(res, err, requestedBy, "running it (including counting its total rows)");
+    }
+  }
+);
+
+app.post(
+  "/api/query/export",
+  ensureAuthenticated,
+  async (req: Request, res: Response) => {
+    if (!queryPool) return res.status(503).json({ error: QUERY_TOOL_UNAVAILABLE });
+
+    const q = (req.body && req.body.query) as string;
+    const requestedBy = queryRequester(req);
+
+    try {
+      const { columns, rows } = await exportUserQuery(queryPool, q, (sql) =>
+        console.log(`Exporting user-provided query: ${sql}, requested by ${requestedBy}`)
+      );
+      // The byte order mark makes Excel read the file as UTF-8, so names outside ASCII survive.
+      res
+        .type("text/csv; charset=utf-8")
+        .attachment("query-results.csv")
+        .send("\uFEFF" + toCsv(columns, rows));
+    } catch (err: any) {
+      sendQueryError(res, err, requestedBy, "exporting it");
     }
   }
 );
