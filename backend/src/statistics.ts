@@ -101,7 +101,10 @@ export async function getStatisticsOptions(
     "SELECT id, name FROM countries ORDER BY name",
     "SELECT id, name FROM continents ORDER BY name",
     "SELECT e.id, e.name, EXISTS(SELECT 1 FROM ranks_average ra WHERE ra.event_id=e.id LIMIT 1) AS has_average FROM events e WHERE e.`rank` < 900 ORDER BY e.`rank`",
-    "SELECT DISTINCT YEAR(c.start_date) AS year FROM competitions c WHERE EXISTS(SELECT 1 FROM results r WHERE r.competition_id=c.id) ORDER BY year DESC",
+    // A year is offered once any competition in it has results. Probing year by year stops
+    // at the first such competition, a few dozen lookups into results, where asking every
+    // competition took one lookup each. Competitions yet to start have no results to find.
+    "SELECT y.year FROM (SELECT DISTINCT YEAR(start_date) AS year FROM competitions WHERE start_date<=CURDATE()) y WHERE (SELECT 1 FROM competitions c STRAIGHT_JOIN results r ON r.competition_id=c.id WHERE YEAR(c.start_date)=y.year AND c.start_date<=CURDATE() LIMIT 1) IS NOT NULL ORDER BY y.year DESC",
     "SELECT value FROM wca_statistics_metadata WHERE field='export_timestamp' LIMIT 1",
   ];
   const results = await Promise.all(
