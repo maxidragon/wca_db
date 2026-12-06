@@ -28,6 +28,10 @@ interface SavedQuery {
   query: string;
 }
 
+// What every request asks for. The pageSize state follows the response instead, which for a
+// query with its own LIMIT is its row count, so it must not be sent back as the next request's.
+const PAGE_SIZE = 20;
+
 const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
   const monaco = useMonaco();
   const [searchParams] = useSearchParams();
@@ -40,7 +44,7 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
   const [results, setResults] = useState<QueryResultRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -297,7 +301,7 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
       const res = await backendRequest("api/query", "POST", true, {
         query: finalQuery,
         page: newPage,
-        pageSize,
+        pageSize: PAGE_SIZE,
       });
       const data = await res.json();
       if (!res.ok) {

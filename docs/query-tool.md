@@ -18,6 +18,7 @@ A query must start with `SELECT`, `WITH` (followed somewhere by `SELECT`), `DESC
 
 - A query without a `LIMIT` is paginated by the server, which appends `LIMIT … OFFSET …` and counts the total by wrapping the query in `SELECT COUNT(*)`.
 - A query with its own `LIMIT` is run as written and returned as one page. The limit may be at most 100.
+- Dates and times come back exactly as stored (`2020-01-02`, `2020-01-02 03:04:05`), never converted through the backend's time zone.
 - Two result columns with the same name are rejected, because the rows are returned as objects keyed by column name; alias one of them with `AS`.
 
 ## The read-only user
@@ -28,7 +29,7 @@ The tool fails closed: until `QUERY_DB_USER` is set, or if it names `DB_USER` or
 
 ## API
 
-`POST /api/query` (authenticated) takes a JSON body `{ "query": "…", "page": 1, "pageSize": 50 }` and returns `{ rows, page, pageSize, total }`. Without a configured read-only user both endpoints return 503. A query that fails the first-word check, has a `LIMIT` above 100, has duplicate column names or fails in the database returns 400 with the database's error message. A query cancelled for running too long returns 400 with `code: "QUERY_TIMEOUT"`. Every query is logged with the WCA user who ran it.
+`POST /api/query` (authenticated) takes a JSON body `{ "query": "…", "page": 1, "pageSize": 50 }` and returns `{ rows, page, pageSize, total }`. `page` defaults to 1 and `pageSize` to 50; `pageSize` may be at most 100, because each page is built in memory whole, and a `page` or `pageSize` that is not a whole number in range returns 400 before anything runs. Without a configured read-only user both endpoints return 503. A query that fails the first-word check, has a `LIMIT` above 100, has duplicate column names or fails in the database returns 400 with the database's error message. A query cancelled for running too long returns 400 with `code: "QUERY_TIMEOUT"`. Every query is logged with the WCA user who ran it.
 
 `POST /api/query/export` (authenticated) takes `{ "query": "…" }` and answers with the whole result as a CSV attachment: UTF-8 with a byte order mark (so Excel reads names outside ASCII correctly), a header row, CRLF line endings, fields quoted only when they hold a comma, a quote or a line break, and NULL as an empty field. It applies the same checks and errors as `POST /api/query`. A result of more than 100,000 rows is refused with 400 rather than cut short, so a downloaded file is never silently incomplete.
 

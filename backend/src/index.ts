@@ -524,8 +524,9 @@ app.post(
     if (!queryPool) return res.status(503).json({ error: QUERY_TOOL_UNAVAILABLE });
 
     const q = (req.body && req.body.query) as string;
-    const page = parseInt(req.body.page) || 1;
-    const pageSize = parseInt(req.body.pageSize) || 50;
+    // Left out, they default; given, they must be valid, which runUserQuery checks.
+    const page = req.body.page === undefined ? 1 : Number(req.body.page);
+    const pageSize = req.body.pageSize === undefined ? 50 : Number(req.body.pageSize);
     const requestedBy = queryRequester(req);
 
     try {

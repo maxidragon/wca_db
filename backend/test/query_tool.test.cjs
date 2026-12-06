@@ -13,6 +13,7 @@ const {
   exportUserQuery,
   getSchema,
   isQueryTimeout,
+  MAX_PAGE_SIZE,
   queryPoolConfig,
   runUserQuery,
   toCsv,
@@ -114,6 +115,7 @@ test("the Query Tool stays off without a query user of its own", () => {
   assert.equal(config.options.user, "wca_query");
   assert.equal(config.options.password, "query-secret");
   assert.equal(config.options.database, "wca");
+  assert.equal(config.options.dateStrings, true);
 });
 
 test("every statement a user query sends runs under the time limit, DESC included", async () => {
@@ -189,6 +191,25 @@ test("CSV quotes what needs quoting and leaves NULL empty", () => {
   assert.equal(toCsv(["id"], []), "id\r\n");
 });
 
+test("a page larger than the cap, or a malformed page, is refused before the database", async () => {
+  const fakePool = { query: async () => assert.fail("nothing should reach the database") };
+  for (const pageSize of [MAX_PAGE_SIZE + 1, 1_000_000, 0, -5, 2.5, NaN]) {
+    await assert.rejects(runUserQuery(fakePool, "SELECT id FROM persons", 1, pageSize), /pageSize must be/, `${pageSize}`);
+  }
+  for (const page of [0, -1, 1.5, NaN]) {
+    await assert.rejects(runUserQuery(fakePool, "SELECT id FROM persons", page, 20), /page must be/, `${page}`);
+  }
+  const sent = [];
+  const counting = {
+    query: async (sql) => {
+      sent.push(sql);
+      return sql.includes("COUNT(*)") ? [[{ count: 3 }], []] : [[{ id: 1 }], [{ name: "id" }]];
+    },
+  };
+  await runUserQuery(counting, "SELECT id FROM persons", 1, MAX_PAGE_SIZE);
+  assert.match(sent[0], new RegExp(`LIMIT ${MAX_PAGE_SIZE} OFFSET 0$`));
+});
+
 test("the query user reads the app database, paginated", { skip: !socket }, async () => {
   const page = await runUserQuery(queryPool, "SELECT wca_id FROM persons ORDER BY wca_id", 2, 2);
   assert.deepEqual(
@@ -211,6 +232,25 @@ test("the query user reads the app database, paginated", { skip: !socket }, asyn
     (await getSchema(queryPool)).persons.columns.map((c) => c.name),
     ["wca_id", "name", "country_id"],
   );
+});
+
+test("dates and times come back as stored, whatever the backend's time zone", { skip: !socket }, async () => {
+  const pool = mysql.createPool({
+    ...queryPoolConfig({ QUERY_DB_USER: queryUser, QUERY_DB_PASS: queryPassword, DB_NAME: database }).options,
+    host: undefined,
+    socketPath: socket,
+  });
+  try {
+    const { rows } = await runUserQuery(
+      pool,
+      "SELECT CAST('2020-01-02' AS DATE) AS day, CAST('2020-01-02 03:04:05' AS DATETIME) AS moment LIMIT 1",
+      1,
+      50,
+    );
+    assert.deepEqual({ ...rows[0] }, { day: "2020-01-02", moment: "2020-01-02 03:04:05" });
+  } finally {
+    await pool.end();
+  }
 });
 
 test("the query user holds SELECT on the app database and nothing else", { skip: !socket }, async () => {
