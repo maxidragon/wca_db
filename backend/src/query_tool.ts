@@ -88,6 +88,29 @@ export interface UserQueryResult {
 }
 
 /**
+ * Checks a Query Tool query and sorts it by how it may run: DESC as written, a SELECT with its
+ * own LIMIT as written (at most 100 rows), any other SELECT with a LIMIT the server appends.
+ */
+function prepareUserQuery(q: string): { sql: string; ownLimit: boolean } {
+  if (!validateQuery(q)) {
+    throw new QueryInputError(
+      "Only SELECT (with optional WITH) and DESC/DESCRIBE statements allowed"
+    );
+  }
+
+  const sql = q.trim().replace(/;$/, "");
+  const upper = sql.toUpperCase();
+  if (!upper.startsWith("SELECT") && !upper.startsWith("WITH")) return { sql, ownLimit: true };
+
+  const limitMatch = sql.match(/LIMIT\s+(\d+)/i);
+  if (!limitMatch) return { sql, ownLimit: false };
+  if (parseInt(limitMatch[1], 10) > 100) {
+    throw new QueryInputError("LIMIT cannot exceed 100");
+  }
+  return { sql, ownLimit: true };
+}
+
+/**
  * Runs one Query Tool query on `pool`, which must be the read-only query pool. A query without
  * its own LIMIT is paginated; every statement it sends runs under the same time limit.
  */
@@ -98,27 +121,9 @@ export async function runUserQuery(
   pageSize: number,
   log: (sql: string) => void = () => {}
 ): Promise<UserQueryResult> {
-  if (!validateQuery(q)) {
-    throw new QueryInputError(
-      "Only SELECT (with optional WITH) and DESC/DESCRIBE statements allowed"
-    );
-  }
+  const { sql: baseQuery, ownLimit } = prepareUserQuery(q);
 
-  const baseQuery = q.trim().replace(/;$/, "");
-  const upper = baseQuery.toUpperCase();
-
-  if (!upper.startsWith("SELECT") && !upper.startsWith("WITH")) {
-    log(baseQuery);
-    const [rows, fields] = await queryWithTimeLimit(pool, baseQuery);
-    if (hasDuplicateColumnNames(fields)) throw new QueryInputError(DUPLICATE_COLUMNS_ERROR);
-    return { rows, page: 1, pageSize: rows.length, total: rows.length };
-  }
-
-  const limitMatch = baseQuery.match(/LIMIT\s+(\d+)/i);
-  if (limitMatch) {
-    if (parseInt(limitMatch[1], 10) > 100) {
-      throw new QueryInputError("LIMIT cannot exceed 100");
-    }
+  if (ownLimit) {
     log(baseQuery);
     const [rows, fields] = await queryWithTimeLimit(pool, baseQuery);
     if (hasDuplicateColumnNames(fields)) throw new QueryInputError(DUPLICATE_COLUMNS_ERROR);
@@ -137,6 +142,54 @@ export async function runUserQuery(
   ]);
   if (hasDuplicateColumnNames(fields)) throw new QueryInputError(DUPLICATE_COLUMNS_ERROR);
   return { rows, page, pageSize, total: Number(countRow.count) };
+}
+
+// An export is held in memory whole before it is sent, so it is bounded like every other
+// result the backend builds.
+export const EXPORT_MAX_ROWS = 100_000;
+
+export interface UserQueryExport {
+  columns: string[];
+  rows: RowDataPacket[];
+}
+
+/**
+ * Runs one Query Tool query on `pool`, the read-only query pool, for a download: every row
+ * rather than a page, in one statement under the same time limit. A result longer than
+ * EXPORT_MAX_ROWS is refused rather than cut short, so a file never silently misses rows.
+ */
+export async function exportUserQuery(
+  pool: mysql.Pool,
+  q: string,
+  log: (sql: string) => void = () => {}
+): Promise<UserQueryExport> {
+  const { sql: baseQuery, ownLimit } = prepareUserQuery(q);
+  // One row past the cap tells a result at the cap from one over it.
+  const sql = ownLimit ? baseQuery : `${baseQuery} LIMIT ${EXPORT_MAX_ROWS + 1}`;
+  log(sql);
+  const [rows, fields] = await queryWithTimeLimit(pool, sql);
+  if (hasDuplicateColumnNames(fields)) throw new QueryInputError(DUPLICATE_COLUMNS_ERROR);
+  if (rows.length > EXPORT_MAX_ROWS) {
+    throw new QueryInputError(
+      `The result has more than ${EXPORT_MAX_ROWS.toLocaleString("en")} rows, too many to export. Narrow it down with a WHERE clause.`
+    );
+  }
+  // Field order, not the first row's keys: it holds for an empty result too.
+  return { columns: (fields ?? []).map((f) => f.name), rows };
+}
+
+function csvField(value: unknown): string {
+  if (value == null) return "";
+  // A Date as the results table shows it, which is its JSON form.
+  const text = value instanceof Date ? value.toISOString() : String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/** RFC 4180 CSV: a header row, then one line per row, CRLF line endings. NULL is an empty field. */
+export function toCsv(columns: string[], rows: Record<string, unknown>[]): string {
+  const lines = [columns.map(csvField).join(",")];
+  for (const row of rows) lines.push(columns.map((c) => csvField(row[c])).join(","));
+  return lines.join("\r\n") + "\r\n";
 }
 
 /** Tables and columns of the database `pool` connects to, as far as its user can see them. */

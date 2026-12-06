@@ -4,7 +4,7 @@ The **Query Tool** (`/`, the home page) runs your own SQL against the imported W
 
 ## Using the page
 
-Write a query in the editor and click **Execute**. The editor completes table names, and column names once a table is named in the query or written as `table.`; the **Autocomplete** switch replaces the editor with a plain text box and is remembered in the browser. Results show 20 rows a page with **Previous** and **Next**, and the page counts the query's total rows. **Clear** empties the editor and the results.
+Write a query in the editor and click **Execute**. The editor completes table names, and column names once a table is named in the query or written as `table.`; the **Autocomplete** switch replaces the editor with a plain text box and is remembered in the browser. Results show 20 rows a page with **Previous** and **Next**, and the page counts the query's total rows. **Export CSV** downloads every row of the last executed query, not just the page on screen, as a CSV file named after the saved query; editing the query afterwards does not change what it exports until you execute again. **Clear** empties the editor and the results.
 
 A word starting with a colon, such as `:wca_id`, is a parameter: the page shows an input for each one and replaces every occurrence with its value, as typed, before sending the query. The value is pasted in unquoted, so a string needs its quotes in the query (`WHERE wca_id = ':wca_id'`).
 
@@ -30,6 +30,8 @@ The tool fails closed: until `QUERY_DB_USER` is set, or if it names `DB_USER` or
 
 `POST /api/query` (authenticated) takes a JSON body `{ "query": "…", "page": 1, "pageSize": 50 }` and returns `{ rows, page, pageSize, total }`. Without a configured read-only user both endpoints return 503. A query that fails the first-word check, has a `LIMIT` above 100, has duplicate column names or fails in the database returns 400 with the database's error message. A query cancelled for running too long returns 400 with `code: "QUERY_TIMEOUT"`. Every query is logged with the WCA user who ran it.
 
+`POST /api/query/export` (authenticated) takes `{ "query": "…" }` and answers with the whole result as a CSV attachment: UTF-8 with a byte order mark (so Excel reads names outside ASCII correctly), a header row, CRLF line endings, fields quoted only when they hold a comma, a quote or a line break, and NULL as an empty field. It applies the same checks and errors as `POST /api/query`. A result of more than 100,000 rows is refused with 400 rather than cut short, so a downloaded file is never silently incomplete.
+
 `GET /api/schema` (authenticated) returns every table of the database with its columns and their types, for autocompletion.
 
 `GET /api/metadata` (not authenticated) returns the developer export's `export_timestamp`, or 404 before the first import.
@@ -37,3 +39,5 @@ The tool fails closed: until `QUERY_DB_USER` is set, or if it names `DB_USER` or
 ## Performance
 
 Every statement, `DESC` included, runs under `SET STATEMENT max_statement_time=…`, so MariaDB itself kills it after `QUERY_TIMEOUT_SECONDS` (default 60) and the pool connection is freed, rather than leaving the query running after the browser gave up. The user also carries a 60 second `MAX_STATEMENT_TIME` of its own as a backstop; the per-statement limit wins, so `QUERY_TIMEOUT_SECONDS` still applies. A paginated query runs its page and its count side by side, each under the same limit: a slow query costs one limit rather than two, but both must finish, so a query whose total cannot be counted in time is cancelled even if its first page was cheap.
+
+An export runs as one statement under the same time limit, with no count: a query without its own `LIMIT` gets `LIMIT 100001` appended, and the extra row only tells a result at the cap from one over it. The whole result is held in memory before it is sent, which is why the cap exists.

@@ -9,10 +9,13 @@ const path = require("node:path");
 // Read once when the module loads, so it has to be set before the require.
 process.env.QUERY_TIMEOUT_SECONDS = "1";
 const {
+  EXPORT_MAX_ROWS,
+  exportUserQuery,
   getSchema,
   isQueryTimeout,
   queryPoolConfig,
   runUserQuery,
+  toCsv,
 } = require("../dist/query_tool");
 
 const socket = process.env.TEST_DB_SOCKET;
@@ -137,6 +140,55 @@ test("the Query Tool refuses statements other than SELECT and DESC", async () =>
   await assert.rejects(runUserQuery(fakePool, "SELECT 1 LIMIT 101", 1, 50), /LIMIT cannot exceed 100/);
 });
 
+test("an export runs one statement under the time limit, capped one row past the export limit", async () => {
+  const sent = [];
+  const fakePool = {
+    query: async (sql) => {
+      sent.push(sql);
+      return [[{ id: 1 }], [{ name: "id" }]];
+    },
+  };
+  await exportUserQuery(fakePool, "SELECT id FROM persons;");
+  await exportUserQuery(fakePool, "SELECT id FROM persons LIMIT 5");
+  await exportUserQuery(fakePool, "DESC persons");
+  assert.deepEqual(
+    sent.map((sql) => sql.replace(/^SET STATEMENT max_statement_time=1 FOR /, "")),
+    [`SELECT id FROM persons LIMIT ${EXPORT_MAX_ROWS + 1}`, "SELECT id FROM persons LIMIT 5", "DESC persons"],
+  );
+});
+
+test("an export is refused, not cut short, past the export limit", async () => {
+  const fakePool = {
+    query: async () => [Array.from({ length: EXPORT_MAX_ROWS + 1 }, (_, id) => ({ id })), [{ name: "id" }]],
+  };
+  await assert.rejects(exportUserQuery(fakePool, "SELECT id FROM persons"), /more than 100,000 rows/);
+});
+
+test("an export is refused for the queries the Query Tool refuses", async () => {
+  const fakePool = { query: async () => assert.fail("nothing should reach the database") };
+  await assert.rejects(exportUserQuery(fakePool, "DELETE FROM persons"), /Only SELECT/);
+  await assert.rejects(exportUserQuery(fakePool, "SELECT 1 LIMIT 101"), /LIMIT cannot exceed 100/);
+  const duplicates = { query: async () => [[{ id: 1 }], [{ name: "id" }, { name: "id" }]] };
+  await assert.rejects(exportUserQuery(duplicates, "SELECT 1 AS id, 2 AS id"), /identical column names/);
+});
+
+test("CSV quotes what needs quoting and leaves NULL empty", () => {
+  const csv = toCsv(
+    ["name", "note", "best", "at"],
+    [
+      { name: "Ada", note: 'said "hi", left', best: 742, at: new Date("2020-01-02T03:04:05Z") },
+      { name: "Ben", note: "two\nlines", best: null, at: undefined },
+    ],
+  );
+  assert.equal(
+    csv,
+    'name,note,best,at\r\n' +
+      'Ada,"said ""hi"", left",742,2020-01-02T03:04:05.000Z\r\n' +
+      'Ben,"two\nlines",,\r\n',
+  );
+  assert.equal(toCsv(["id"], []), "id\r\n");
+});
+
 test("the query user reads the app database, paginated", { skip: !socket }, async () => {
   const page = await runUserQuery(queryPool, "SELECT wca_id FROM persons ORDER BY wca_id", 2, 2);
   assert.deepEqual(
@@ -150,6 +202,10 @@ test("the query user reads the app database, paginated", { skip: !socket }, asyn
     const described = await runUserQuery(queryPool, sql, 1, 50);
     assert.ok(described.rows.some((r) => r.Field === "name"), sql);
   }
+  const exported = await exportUserQuery(queryPool, "SELECT wca_id, name FROM persons WHERE name <> 'Ben' ORDER BY wca_id");
+  assert.equal(toCsv(exported.columns, exported.rows), "wca_id,name\r\n2020ADAA01,Ada\r\n2020CAOC01,Cao\r\n");
+  const empty = await exportUserQuery(queryPool, "SELECT wca_id FROM persons WHERE 0");
+  assert.equal(toCsv(empty.columns, empty.rows), "wca_id\r\n");
   assert.deepEqual(Object.keys(await getSchema(queryPool)).sort(), ["person_names", "persons"]);
   assert.deepEqual(
     (await getSchema(queryPool)).persons.columns.map((c) => c.name),

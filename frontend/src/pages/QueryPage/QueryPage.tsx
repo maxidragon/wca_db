@@ -43,6 +43,10 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
   const [pageSize, setPageSize] = useState(20);
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  // The SQL behind the results on screen, parameters filled in: an export downloads what the
+  // table shows even after the editor has moved on.
+  const [executedQuery, setExecutedQuery] = useState<string | null>(null);
   const [savedQueries, setSavedQueries] = useState<SavedQuery[]>(
     JSON.parse(localStorage.getItem("localQueries") || "[]")
   );
@@ -299,8 +303,10 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
       if (!res.ok) {
         setError(data.error || "Unknown error");
         setResults([]);
+        setExecutedQuery(null);
       } else {
         setResults(data.rows || []);
+        setExecutedQuery(finalQuery);
         setError(null);
         setPage(newPage);
         setPageSize(data.pageSize || pageSize);
@@ -309,8 +315,44 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not run the query");
       setResults([]);
+      setExecutedQuery(null);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleExport = async () => {
+    if (!executedQuery || !token) return;
+    try {
+      setIsExporting(true);
+      const res = await backendRequest("api/query/export", "POST", true, {
+        query: executedQuery,
+      });
+      if (!res.ok) {
+        // A 401 has already ended the session in backendRequest.
+        if (res.status !== 401) {
+          const data = await res.json().catch(() => ({}));
+          toast.error(data.error || "Could not export the results");
+        }
+        return;
+      }
+      const name =
+        currentQueryIndex >= 0 ? savedQueries[currentQueryIndex].name : "";
+      const fileName =
+        name.trim().replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "") ||
+        "query-results";
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${fileName}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not export the results"
+      );
+    } finally {
+      setIsExporting(false);
     }
   };
 
@@ -483,8 +525,12 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
         setPage={setPage}
         setTotal={setTotal}
         setParamValues={setParamValues}
+        setExecutedQuery={setExecutedQuery}
         handleExecute={handleExecute}
         handleShare={handleShare}
+        canExport={executedQuery !== null}
+        isExporting={isExporting}
+        handleExport={handleExport}
       />
 
       {isLoading && (
