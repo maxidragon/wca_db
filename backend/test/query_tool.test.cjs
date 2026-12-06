@@ -11,6 +11,7 @@ process.env.QUERY_TIMEOUT_SECONDS = "1";
 const {
   getSchema,
   isQueryTimeout,
+  MAX_PAGE_SIZE,
   queryPoolConfig,
   runUserQuery,
 } = require("../dist/query_tool");
@@ -136,6 +137,25 @@ test("the Query Tool refuses statements other than SELECT and DESC", async () =>
     await assert.rejects(runUserQuery(fakePool, sql, 1, 50), /Only SELECT/);
   }
   await assert.rejects(runUserQuery(fakePool, "SELECT 1 LIMIT 101", 1, 50), /LIMIT cannot exceed 100/);
+});
+
+test("a page larger than the cap, or a malformed page, is refused before the database", async () => {
+  const fakePool = { query: async () => assert.fail("nothing should reach the database") };
+  for (const pageSize of [MAX_PAGE_SIZE + 1, 1_000_000, 0, -5, 2.5, NaN]) {
+    await assert.rejects(runUserQuery(fakePool, "SELECT id FROM persons", 1, pageSize), /pageSize must be/, `${pageSize}`);
+  }
+  for (const page of [0, -1, 1.5, NaN]) {
+    await assert.rejects(runUserQuery(fakePool, "SELECT id FROM persons", page, 20), /page must be/, `${page}`);
+  }
+  const sent = [];
+  const counting = {
+    query: async (sql) => {
+      sent.push(sql);
+      return sql.includes("COUNT(*)") ? [[{ count: 3 }], []] : [[{ id: 1 }], [{ name: "id" }]];
+    },
+  };
+  await runUserQuery(counting, "SELECT id FROM persons", 1, MAX_PAGE_SIZE);
+  assert.match(sent[0], new RegExp(`LIMIT ${MAX_PAGE_SIZE} OFFSET 0$`));
 });
 
 test("the query user reads the app database, paginated", { skip: !socket }, async () => {

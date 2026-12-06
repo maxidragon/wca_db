@@ -29,7 +29,7 @@ The tool fails closed: until `QUERY_DB_USER` is set, or if it names `DB_USER` or
 
 ## API
 
-`POST /api/query` (authenticated) takes a JSON body `{ "query": "…", "page": 1, "pageSize": 50 }` and returns `{ rows, page, pageSize, total }`. Without a configured read-only user both endpoints return 503. A query that fails the first-word check, has a `LIMIT` above 100, has duplicate column names or fails in the database returns 400 with the database's error message. A query cancelled for running too long returns 400 with `code: "QUERY_TIMEOUT"`. Every query is logged with the WCA user who ran it.
+`POST /api/query` (authenticated) takes a JSON body `{ "query": "…", "page": 1, "pageSize": 50 }` and returns `{ rows, page, pageSize, total }`. `page` defaults to 1 and `pageSize` to 50; `pageSize` may be at most 100, because each page is built in memory whole, and a `page` or `pageSize` that is not a whole number in range returns 400 before anything runs. Without a configured read-only user both endpoints return 503. A query that fails the first-word check, has a `LIMIT` above 100, has duplicate column names or fails in the database returns 400 with the database's error message. A query cancelled for running too long returns 400 with `code: "QUERY_TIMEOUT"`. Every query is logged with the WCA user who ran it.
 
 `GET /api/schema` (authenticated) returns every table of the database with its columns and their types, for autocompletion.
 
