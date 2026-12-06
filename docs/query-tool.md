@@ -18,6 +18,7 @@ A query must start with `SELECT`, `WITH` (followed somewhere by `SELECT`), `DESC
 
 - A query without a `LIMIT` is paginated by the server, which appends `LIMIT … OFFSET …` and counts the total by wrapping the query in `SELECT COUNT(*)`.
 - A query with its own `LIMIT` is run as written and returned as one page. The limit may be at most 100.
+- Dates and times come back exactly as stored (`2020-01-02`, `2020-01-02 03:04:05`), never converted through the backend's time zone.
 - Two result columns with the same name are rejected, because the rows are returned as objects keyed by column name; alias one of them with `AS`.
 
 ## The read-only user
