@@ -1,0 +1,62 @@
+# Dependency updates.
+#
+# Monthly and grouped, so a month of updates is a few PRs instead of a dozen,
+# each running the full CI. A cooldown keeps every release out for a week (two
+# for a major) before a PR proposes it: hijacked releases are usually caught
+# and pulled within days. Security fixes skip both the schedule and the
+# cooldown, and arrive grouped. Minors and patches merge themselves once CI is
+# green (dependabot-auto-merge.yml); majors stay individual PRs for a person.
+version: 2
+
+updates:
+  # Two independent npm projects with no workspace. One entry for both, so
+  # they share the groups and a month's updates arrive together.
+  - package-ecosystem: npm
+    directories:
+      - '/frontend'
+      - '/backend'
+    schedule:
+      interval: monthly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Warsaw
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    groups:
+      dev-tooling:
+        dependency-type: development
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+      production-minor-patch:
+        dependency-type: production
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+      # Security fixes arrive at once, regardless of schedule and cooldown;
+      # grouped, so a burst of advisories is one PR, not five CI runs.
+      security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+
+  - package-ecosystem: github-actions
+    directory: '/'
+    schedule:
+      interval: monthly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Warsaw
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    groups:
+      github-actions:
+        patterns:
+          - '*'
