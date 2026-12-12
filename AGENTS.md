@@ -61,6 +61,8 @@ A push to `main` deploys to production (`.github/workflows/deploy.yml`), except 
 
 `backend/update_database.sh` is the import. It is run on a schedule outside this repository, and is safe to rerun: a failed run leaves the live database as it was.
 
+Dependabot opens grouped PRs monthly (`.github/dependabot.yml`). Minors and patches at least a week old merge themselves once CI is green, and the merge dispatches the deploy (`dependabot-auto-merge.yml`); majors wait for a person.
+
 A new setting goes into the deploy's `Write .env` step and into `SETTINGS` in `.github/scripts/write_backend_env.sh`. Secrets belong to the `production` environment, not the repository.
 
 ## Query Tool security
