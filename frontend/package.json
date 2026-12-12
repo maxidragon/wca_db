@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
-    "@tailwindcss/vite": "^4.1.13",
+    "@tailwindcss/vite": "^4.3.5",
     "@uidotdev/usehooks": "^2.4.1",
     "leaflet": "^1.9.4",
     "react": "^19.1.1",
