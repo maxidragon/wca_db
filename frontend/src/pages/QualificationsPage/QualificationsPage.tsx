@@ -5,6 +5,7 @@ import { getUserInfo } from "../../utils/wcaAuth";
 import { formatDateRange } from "../../utils/results";
 import CompetitionSearch from "./CompetitionSearch";
 import CustomRequirementsForm from "./CustomRequirementsForm";
+import QualificationsFilters from "./QualificationsFilters";
 import QualificationsResults from "./QualificationsResults";
 import SavedViews from "./SavedViews";
 import {
@@ -336,13 +337,14 @@ const QualificationsPage = () => {
         </>
       )}
 
+      <QualificationsFilters region={region} competed={competed} regions={regions} update={update} />
+
       <QualificationsResults
         current={current}
         shown={shown}
         list={list}
         region={region}
         competed={competed}
-        regions={regions}
         isLoading={isLoading && !cachedPage}
         prefetch={prefetch}
         error={error}
