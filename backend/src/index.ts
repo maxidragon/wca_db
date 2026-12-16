@@ -6,7 +6,7 @@ import morgan from "morgan";
 import mysql, { RowDataPacket } from "mysql2/promise";
 import { loginWithWca, ensureAuthenticated } from "./wca_oauth";
 import { getChain, competitionsTogether, podiumsTogether, staffedTogether } from "./relations";
-import { getCompetitionAchievements, searchCompetitions } from "./achievements";
+import { createAchievementsService, searchCompetitions } from "./achievements";
 import { bestEverRanksReady, getBestEverRanks } from "./best_ever_ranks";
 import { getPersonProfile, getPersonResults } from "./person";
 import { getNemeses, NEMESIS_REGIONS, type NemesisRegion } from "./nemeses";
@@ -71,6 +71,7 @@ const QUERY_TOOL_UNAVAILABLE = "The Query Tool is temporarily unavailable.";
 
 const statisticsService = createStatisticsService(pool);
 const qualificationsService = createQualificationsService(pool);
+const achievementsService = createAchievementsService(pool);
 const upcomingCompetitionsService = createUpcomingCompetitionsService(pool);
 
 app.get("/api/statistics/options", ensureAuthenticated, async (_req: Request, res: Response) => {
@@ -458,7 +459,7 @@ app.get("/api/achievements", ensureAuthenticated, async (req: Request, res: Resp
     return res.status(400).json({ error: "A valid competition_id is required" });
   }
   try {
-    const achievements = await getCompetitionAchievements(pool, competitionId);
+    const achievements = await achievementsService.get(competitionId);
     if (!achievements) {
       return res.status(404).json({ error: "Competition not found" });
     }
