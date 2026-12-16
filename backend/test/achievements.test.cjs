@@ -1,7 +1,11 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const mysql = require("mysql2/promise");
-const { attemptMilestonesCrossed, getCompetitionAchievements } = require("../dist/achievements");
+const {
+  attemptMilestonesCrossed,
+  createAchievementsService,
+  getCompetitionAchievements,
+} = require("../dist/achievements");
 
 test("crosses the fixed successful-attempt milestones", () => {
   assert.deepEqual(attemptMilestonesCrossed(990, 1010), [1000]);
@@ -53,6 +57,8 @@ before(async () => {
     "CREATE TABLE results (id INT AUTO_INCREMENT PRIMARY KEY,competition_id VARCHAR(32),person_id VARCHAR(10))",
     "CREATE TABLE result_attempts (result_id INT,value INT)",
     "CREATE TABLE competition_delegates (competition_id VARCHAR(32),delegate_id INT)",
+    "CREATE TABLE wca_statistics_metadata (field VARCHAR(64) PRIMARY KEY,value VARCHAR(64))",
+    "INSERT INTO wca_statistics_metadata VALUES ('export_timestamp','2026-11-14T00:00:00Z')",
     "INSERT INTO persons VALUES ('2001AAAA01',1,'Alpha Tester'),('2001BBBB01',1,'Beta Tester')",
     "INSERT INTO users VALUES (1,'2001AAAA01'),(2,'2001BBBB01')",
     `INSERT INTO competitions VALUES
@@ -99,4 +105,27 @@ test("a competition awaiting results counts towards later ones", { skip: !socket
   const result = await getCompetitionAchievements(pool, "Upcoming", NOW);
   assert.equal(result.projected, true);
   assert.deepEqual(milestones(result), [["2001BBBB01", 100]]);
+});
+
+test("the service computes a competition once per export and day", { skip: !socket }, async () => {
+  const service = createAchievementsService(pool);
+  // A retried request arrives while the first is still computing and shares its work.
+  const [first, retried] = await Promise.all([service.get("Upcoming", NOW), service.get("upcoming", NOW)]);
+  assert.equal(retried, first);
+  assert.equal(await service.get("Upcoming", NOW), first);
+  assert.deepEqual(milestones(first), [["2001BBBB01", 100]]);
+
+  // A projection depends on today, so the next day is computed again.
+  const tomorrow = new Date(NOW.getTime() + 24 * 60 * 60 * 1000);
+  assert.notEqual(await service.get("Upcoming", tomorrow), first);
+
+  // A new import invalidates what the old one computed.
+  await pool.query("UPDATE wca_statistics_metadata SET value = '2026-11-15T00:00:00Z'");
+  try {
+    const afterImport = await service.get("Upcoming", NOW);
+    assert.notEqual(afterImport, first);
+    assert.deepEqual(afterImport, first);
+  } finally {
+    await pool.query("UPDATE wca_statistics_metadata SET value = '2026-11-14T00:00:00Z'");
+  }
 });

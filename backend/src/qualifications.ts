@@ -1,4 +1,5 @@
 import { Pool, RowDataPacket } from "mysql2/promise";
+import { createExportCache } from "./export_cache";
 
 export class QualificationInputError extends Error {}
 
@@ -731,39 +732,7 @@ export async function qualificationIndexesReady(pool: Pool): Promise<boolean> {
  * from memory; the few most recently viewed are kept. Concurrent requests for one share the work.
  */
 export function createQualificationsService(pool: Pool) {
-  const cache = new Map<string, ComputedQualifications | null>();
-  const pending = new Map<string, Promise<ComputedQualifications | null>>();
-
-  const computed = async (
-    identity: unknown[],
-    compute: () => Promise<ComputedQualifications | null>,
-  ) => {
-    const [[metadata]] = await pool.query<RowDataPacket[]>(
-      "SELECT value FROM wca_statistics_metadata WHERE field = 'export_timestamp' LIMIT 1",
-    );
-    const key = JSON.stringify([metadata?.value ?? null, ...identity]);
-    if (cache.has(key)) {
-      const hit = cache.get(key)!;
-      cache.delete(key);
-      cache.set(key, hit);
-      return hit;
-    }
-    let work = pending.get(key);
-    if (!work) {
-      work = compute()
-        .then((value) => {
-          // Without an export timestamp nothing says when the data changes, so keep nothing.
-          if (metadata?.value) {
-            cache.set(key, value);
-            while (cache.size > CACHED_COMPUTATIONS) cache.delete(cache.keys().next().value!);
-          }
-          return value;
-        })
-        .finally(() => pending.delete(key));
-      pending.set(key, work);
-    }
-    return work;
-  };
+  const computed = createExportCache<ComputedQualifications | null>(pool, CACHED_COMPUTATIONS);
 
   const competedSets = new Map<string, Promise<Set<string>>>();
   /**

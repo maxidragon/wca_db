@@ -1,4 +1,5 @@
 import { Pool, RowDataPacket } from "mysql2/promise";
+import { createExportCache } from "./export_cache";
 
 const COMPETITION_MILESTONES = [100, 150, 200, 250, 300, 350, 400];
 const DELEGATE_MILESTONES = [100, 150, 200, 250, 300, 350, 400];
@@ -22,6 +23,9 @@ export function attemptMilestonesCrossed(before: number, after: number): number[
   return [...crossed].sort((a, b) => a - b);
 }
 const TOGETHER_MILESTONES = [100, 150, 200];
+// A competition's milestones are a few dozen rows at most; this covers the competitions
+// people look at around a weekend.
+const CACHED_COMPETITIONS = 50;
 
 interface CompetitionRow extends RowDataPacket {
   id: string;
@@ -408,5 +412,24 @@ export async function getCompetitionAchievements(
     methodology: projected
       ? "This competition has no published results yet, so it is projected from registrations. Competition projections include all accepted, non-cancelled registrations, for competitions without published results, for each competitor up to this competition, deduplicated by competition ID. Attempt projections use first-round attempt slots adjusted by each competitor's historical successful-attempt rate."
       : "Completed achievements use published results and delegate assignments.",
+  };
+}
+
+export type CompetitionAchievements = Awaited<ReturnType<typeof getCompetitionAchievements>>;
+
+/**
+ * Serves a competition's milestones. A competition with a long-competing roster reads hundreds
+ * of thousands of attempts, which takes more than a client's patience on a cold buffer pool, so
+ * each competition is computed once per export and day (a projection depends on today), and a
+ * retried request joins the computation already running.
+ */
+export function createAchievementsService(pool: Pool) {
+  const computed = createExportCache<CompetitionAchievements>(pool, CACHED_COMPETITIONS);
+  return {
+    get(competitionId: string, now = new Date()) {
+      return computed([competitionId.toLowerCase(), isoDate(now)], () =>
+        getCompetitionAchievements(pool, competitionId, now),
+      );
+    },
   };
 }
