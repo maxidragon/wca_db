@@ -1,13 +1,13 @@
 /** Who was at the same competitions, and who finished ahead in the rounds they shared. */
 import { WrappedInput } from "./input";
-import { Companion, People } from "./format";
+import { Companion, People, Rival, SharedPodium } from "./format";
 import { Grouped, groupBy } from "./data";
 import { isPodium } from "./solves";
 
 const FEWEST_COMPETITIONS_TOGETHER = 3;
 const FEWEST_ROUNDS_AGAINST_HARDEST = 8;
 const HEAD_TO_HEAD = "h";
-const SHOWN = 3;
+const SHOWN = 5;
 
 /**
  * Pairs are never stored: there are tens of millions of them. The counters below cover one
@@ -45,8 +45,8 @@ export function createPeople(input: WrappedInput) {
       const round = results.rounds[results.round[row]];
       if (!isInOnePlace(round.competition)) continue;
       if (isPodium(input, row)) {
-        for (const rival of podiumsByRound.get(finalOf(input, row))!) {
-          if (rival !== person) podiums[rival]++;
+        for (const other of podiumsByRound.get(finalOf(input, row))!) {
+          if (other !== row) podiums[results.person[other]]++;
         }
       }
       if (round.format === HEAD_TO_HEAD) continue;
@@ -63,20 +63,25 @@ export function createPeople(input: WrappedInput) {
       for (const other of slice(earlierVisitors, competition)) metBefore[other] = person + 1;
     }
 
-    const answer = summarize(person, met);
+    const answer = summarize(person, met, visited, rows);
     for (const other of met) {
       together[other] = shared[other] = ahead[other] = behind[other] = podiums[other] = 0;
     }
     return answer;
   };
 
-  function summarize(person: number, met: number[]): People | null {
+  function summarize(
+    person: number,
+    met: number[],
+    visited: number[],
+    rows: Int32Array
+  ): People | null {
     if (met.length === 0) return null;
     const closest = met
       .filter((other) => together[other] >= FEWEST_COMPETITIONS_TOGETHER)
       .sort((a, b) => together[b] - together[a] || shared[b] - shared[a] || a - b)
       .slice(0, SHOWN);
-    const hardest = met
+    const rivals = met
       .filter(
         (other) =>
           shared[other] >= FEWEST_ROUNDS_AGAINST_HARDEST && behind[other] * 2 > shared[other]
@@ -84,24 +89,60 @@ export function createPeople(input: WrappedInput) {
       .sort(
         (a, b) =>
           behind[b] / shared[b] - behind[a] / shared[a] || shared[b] - shared[a] || a - b
-      )[0];
+      )
+      .slice(0, SHOWN)
+      .map(rivalOf);
     return {
       met: met.length,
       new: met.filter((other) => metBefore[other] !== person + 1).length,
-      together: closest.map(companion),
-      hardest:
-        hardest === undefined
-          ? null
-          : {
-              id: people[hardest].id,
-              name: people[hardest].name,
-              rounds: shared[hardest],
-              behind: behind[hardest],
-            },
+      together: closest.map(companionOf),
+      podium: closest.length > 0 ? bestPodiumWith(closest[0], visited, rows) : null,
+      hardest: rivals[0] ?? null,
+      rivals,
     };
   }
 
-  function companion(other: number): Companion {
+  /** The podium with the lowest sum of both places. `rows` are in order of date. */
+  function bestPodiumWith(
+    other: number,
+    visited: number[],
+    rows: Int32Array
+  ): SharedPodium | null {
+    let best: { row: number; onPodium: number[]; sum: number } | null = null;
+    for (const row of rows) {
+      const { competition } = results.rounds[results.round[row]];
+      if (!isPodium(input, row) || !isInOnePlace(competition)) continue;
+      const onPodium = podiumsByRound.get(finalOf(input, row))!;
+      const theirs = onPodium.find((candidate) => results.person[candidate] === other);
+      if (theirs === undefined) continue;
+      const sum = results.finalPlace[row] + results.finalPlace[theirs];
+      if (!best || sum <= best.sum) best = { row, onPodium, sum };
+    }
+    if (!best) return null;
+    const { competition, event } = results.rounds[results.round[best.row]];
+    return {
+      competition: visited.indexOf(competition),
+      event: input.events[event],
+      places: best.onPodium
+        .map((row) => ({
+          id: people[results.person[row]].id,
+          name: people[results.person[row]].name,
+          place: results.finalPlace[row],
+        }))
+        .sort((a, b) => a.place - b.place),
+    };
+  }
+
+  function rivalOf(other: number): Rival {
+    return {
+      id: people[other].id,
+      name: people[other].name,
+      rounds: shared[other],
+      behind: behind[other],
+    };
+  }
+
+  function companionOf(other: number): Companion {
     return {
       id: people[other].id,
       name: people[other].name,
@@ -125,14 +166,13 @@ function finalOf({ results }: WrappedInput, row: number): number {
   return round;
 }
 
-/** Who was on the podium of each final. */
+/** The rows on the podium of each final. */
 function podiumsOf(input: WrappedInput): Map<number, number[]> {
-  const { person } = input.results;
   const podiums = new Map<number, number[]>();
-  for (let row = 0; row < person.length; row++) {
+  for (let row = 0; row < input.results.person.length; row++) {
     if (!isPodium(input, row)) continue;
     const final = finalOf(input, row);
-    podiums.set(final, [...(podiums.get(final) ?? []), person[row]]);
+    podiums.set(final, [...(podiums.get(final) ?? []), row]);
   }
   return podiums;
 }

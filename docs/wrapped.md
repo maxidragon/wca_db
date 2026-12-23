@@ -9,7 +9,7 @@ One competitor's year as one JSON document, for a separate app that shows it. Th
 | 200 | `{ "exported_at": …, "wrapped": … }`. The document's format is [`backend/src/wrapped/format.ts`](../backend/src/wrapped/format.ts), with a comment on every field that needs one. |
 | 400 | Not a WCA ID, or not one of the years on offer. |
 | 401 | No session, an expired one, or one from the login of this site. |
-| 404 | No results and nothing delegated that year. `person` names the competitor and their last competition, or is null when nobody has that WCA ID. |
+| 404 | No results and nothing delegated or organized that year. `person` names the competitor and their last competition, or is null when nobody has that WCA ID. |
 | 429 | More than 60 requests in a minute from one address, or from one /64 network with IPv6. Counted in memory. |
 | 503 | The table is missing or empty, or the database cannot be read. |
 
@@ -23,7 +23,7 @@ The app validates what it gets. Adding a field is safe; renaming or removing one
 
 ## The table
 
-`wrapped` has one row per person and year: `person_id`, `year` and the document in `data`. `compute_wrapped.sh` builds it, as part of every import and on a deploy that finds it or one of its years missing. A deploy does not notice that the format changed: run the script by hand then. It is built as `wrapped_new` and swapped in once complete.
+`wrapped` has one row per person and year: `person_id`, `year` and the document in `data`. `compute_wrapped.sh` builds it, as part of every import, and on a deploy that finds it missing or built by other code. The table's comment holds the version of the code that built it: a hash of the compiled `wrapped/`, `compute_wrapped.js` and `relations.js` (`wrapped/code_version.ts`). It is built as `wrapped_new` and swapped in once complete.
 
 The years are listed in `WRAPPED_YEARS` in `wrapped/years.ts`. For 2026 so far there are about 61,000 people: 335 MB of documents, one to one and a half minutes and about half a gigabyte of memory. Another year costs about as much again in disk and time.
 
@@ -36,10 +36,11 @@ The export is read once into typed arrays and everybody's document is worked out
 - **Records:** equalling a personal record is a record too, as on the WCA site, and so is a first result.
 - **The best solve** is the fastest one in the timed event with the most solves. Its scramble is given for every scramble group, since the export does not say which one a competitor was in. The times of everybody else on it are given only when there was a single group.
 - **Meeting** somebody means having results at the same competition. Competitions held in several places at once, told apart as in [relations](relations.md), do not count: they have no place on the map either.
-- **People met most often** need three competitions in common; the hardest opponent needs eight rounds in common and more than half of them lost. Head-to-head rounds do not count towards who finished ahead.
+- **People met most often** need three competitions in common; the hardest opponents need eight rounds in common and more than half of them lost, and go by the share lost. Up to five of each are listed. Head-to-head rounds do not count towards who finished ahead.
 - **A new place** is more than 10 km from every earlier one: the export spells one city in several ways.
 - **A miss** is a round decided by averages that the competitor did not advance from, or fourth place in a final. After a tie for second the podium ends at 2. Linked rounds are left out, because their advancement is shared.
 - **Places in a final** decide podiums and fourth places. In a linked final it is the place over both rounds (`global_pos`), so somebody who skipped the second round can still be on the podium. `pos` is the place within one round only.
 - **Ranks** compare bests at the end of the previous year with those now, in the world and in the country the person competes for now.
 - **Fastest of the week** in a country needs at least five people from it with a result in that event that week. Weeks run from Monday to Sunday; one that crosses into another year is left out.
-- **Delegates** get a page for a year in which they only delegated.
+- **The shared podium** is the best one with the person met most often: the lowest sum of both places, and the latest of those.
+- **Delegates and organizers** get a page for a year in which they only delegated or organized. Only competitions with results count.

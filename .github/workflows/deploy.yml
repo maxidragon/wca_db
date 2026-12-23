@@ -255,8 +255,8 @@ jobs:
           fi
           exit 1
 
-      # Deploys do not import. A database whose linkings, best ever ranks or wrapped are missing
-      # gets them here rather than at the next import; a single query when they exist. After the
+      # Deploys do not import. A database whose linkings or best ever ranks are missing gets
+      # them here rather than at the next import; a single query when they exist. After the
       # swap, because building them takes up to half an hour and the code does not depend on
       # them.
       - name: Ensure linkings exist
@@ -271,10 +271,11 @@ jobs:
           ./compute_best_ever_ranks.sh --if-missing
         working-directory: ./backend
 
-      - name: Ensure wrapped exists
+      # Built again whenever the code behind it changed, not only when it is missing.
+      - name: Ensure wrapped is up to date
         run: |
           set -a; . "$APP_DIR/.env"; set +a
-          ./compute_wrapped.sh --if-missing
+          ./compute_wrapped.sh --if-outdated
         working-directory: ./backend
 
       # Stored default views are keyed on each statistic's query, so a release that changes

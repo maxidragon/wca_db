@@ -7,13 +7,14 @@ import {
   loadCareers,
   loadCompetitions,
   loadCountries,
-  loadDelegates,
   loadEvents,
   loadPeople,
   loadScrambles,
+  loadStaff,
   loadYearResults,
   query,
 } from "./wrapped/data";
+import { wrappedCodeVersion } from "./wrapped/code_version";
 import { createWrappedBuilder } from "./wrapped/document";
 import { WRAPPED_YEARS } from "./wrapped/years";
 
@@ -48,7 +49,8 @@ export async function computeWrapped(
        year SMALLINT NOT NULL,
        data MEDIUMTEXT NOT NULL,
        PRIMARY KEY (person_id, year)
-     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+       COMMENT='${wrappedCodeVersion()}'`
   );
   let written = 0;
   for (const year of years) written += await writeYear(connection, year, log);
@@ -108,10 +110,13 @@ async function writeYear(
   const withResults = new Map(
     results.rounds.map(({ competition }) => [competitions[competition].id, competition])
   );
-  const delegates = await loadDelegates(connection, withResults, personIndex);
+  const staff = {
+    delegated: await loadStaff(connection, "delegated", withResults, personIndex),
+    organized: await loadStaff(connection, "organized", withResults, personIndex),
+  };
   const builder = createWrappedBuilder(
     { year, countries, people, events, competitions, results, careers },
-    delegates
+    staff
   );
   const scrambles = await loadScrambles(connection, builder.scramblesNeeded);
   const lastYear = await loadAttemptsOfMainEvent(

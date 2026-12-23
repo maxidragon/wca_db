@@ -1,6 +1,7 @@
 /** Puts one person's year together from the loaded results. */
+import { StaffRole } from "../relations";
 import { indexByPerson, LoadedYear, WrappedInput } from "./input";
-import { Delegated, Improvement, Records, Season, Stop, WrappedDocument } from "./format";
+import { Improvement, Records, Season, Staffed, Stop, WrappedDocument } from "./format";
 import { createMisses } from "./rounds";
 import { createPeople } from "./people";
 import { createRanks } from "./ranks";
@@ -23,7 +24,7 @@ const NEW_PLACE_KM = 10;
 const SHORTEST_BREAK_DAYS = 28;
 
 export interface WrappedBuilder {
-  /** Everybody with a page: who competed or delegated. */
+  /** Everybody with a page: who competed, delegated or organized. */
   people: number[];
   /** The event last year's solves are compared in, by person, -1 without one. */
   mainEvents: Int32Array;
@@ -38,18 +39,21 @@ export interface WrappedBuilder {
 
 export function createWrappedBuilder(
   loaded: LoadedYear,
-  delegates: Map<number, number[]>
+  staff: Record<StaffRole, Map<number, number[]>>
 ): WrappedBuilder {
   const input = indexByPerson(loaded);
   const { people, competitions, results } = input;
   const missesOf = createMisses(input);
   const peopleOf = createPeople(input);
   const ranksOf = createRanks(input);
-  const delegatedBy = invertDelegates(delegates);
+  const delegatedOf = createStaffed(input, staff.delegated);
+  const organizedOf = createStaffed(input, staff.organized);
 
   const pages = people
     .map((_, person) => person)
-    .filter((person) => input.rowsOf(person).length > 0 || delegatedBy.has(person));
+    .filter(
+      (person) => input.rowsOf(person).length > 0 || delegatedOf(person) || organizedOf(person)
+    );
   const mainEvents = new Int32Array(people.length).fill(-1);
   const scramblesNeeded = new Set<string>();
   for (const person of pages) {
@@ -91,7 +95,8 @@ export function createWrappedBuilder(
         ranks: ranksOf(person, visited, year.rows, year.eventOrder),
         oddities: odditiesOf(input, year),
         season: seasonOf(visited.map((index) => competitions[index])),
-        delegated: delegatedOf(input, person, delegatedBy.get(person) ?? [], delegates),
+        delegated: delegatedOf(person),
+        organized: organizedOf(person),
       };
     },
   };
@@ -233,48 +238,49 @@ function seasonOf(stops: { start: string; end: string; point: Point | null }[]):
   };
 }
 
-function invertDelegates(delegates: Map<number, number[]>): Map<number, number[]> {
-  const delegatedBy = new Map<number, number[]>();
-  for (const competition of [...delegates.keys()].sort((a, b) => a - b)) {
-    for (const person of delegates.get(competition)!) {
-      delegatedBy.set(person, [...(delegatedBy.get(person) ?? []), competition]);
+/** What each person did in one role, given who had it at each competition. */
+function createStaffed(
+  { people, competitions }: WrappedInput,
+  staff: Map<number, number[]>
+): (person: number) => Staffed | null {
+  const staffedBy = new Map<number, number[]>();
+  for (const competition of [...staff.keys()].sort((a, b) => a - b)) {
+    for (const person of staff.get(competition)!) {
+      const list = staffedBy.get(person);
+      if (list) list.push(competition);
+      else staffedBy.set(person, [competition]);
     }
   }
-  return delegatedBy;
-}
 
-function delegatedOf(
-  { people, competitions }: WrappedInput,
-  person: number,
-  delegated: number[],
-  delegates: Map<number, number[]>
-): Delegated | null {
-  if (delegated.length === 0) return null;
-  const shared = new Map<number, { count: number; last: number }>();
-  const list = delegated.map((index) => {
-    const others = delegates.get(index)!.filter((other) => other !== person);
-    for (const other of others) {
-      shared.set(other, { count: (shared.get(other)?.count ?? 0) + 1, last: index });
-    }
-    const { id, name, city, countryName, iso2, start } = competitions[index];
+  return (person) => {
+    const staffed = staffedBy.get(person);
+    if (!staffed) return null;
+    const shared = new Map<number, { count: number; last: number }>();
+    const list = staffed.map((index) => {
+      const others = staff.get(index)!.filter((other) => other !== person);
+      for (const other of others) {
+        shared.set(other, { count: (shared.get(other)?.count ?? 0) + 1, last: index });
+      }
+      const { id, name, city, countryName, iso2, start } = competitions[index];
+      return {
+        id,
+        name,
+        city,
+        country: countryName,
+        iso2,
+        start,
+        with: others.map((other) => people[other].name),
+      };
+    });
     return {
-      id,
-      name,
-      city,
-      country: countryName,
-      iso2,
-      start,
-      with: others.map((other) => people[other].name),
+      competitions: list,
+      with: [...shared]
+        .sort(([a, x], [b, y]) => y.count - x.count || y.last - x.last || a - b)
+        .map(([other, { count }]) => ({
+          id: people[other].id,
+          name: people[other].name,
+          competitions: count,
+        })),
     };
-  });
-  return {
-    competitions: list,
-    with: [...shared]
-      .sort(([a, x], [b, y]) => y.count - x.count || y.last - x.last || a - b)
-      .map(([other, { count }]) => ({
-        id: people[other].id,
-        name: people[other].name,
-        competitions: count,
-      })),
   };
 }

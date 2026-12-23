@@ -23,7 +23,8 @@ export interface WrappedDocument {
   ranks: Ranks;
   oddities: Oddities;
   season: Season;
-  delegated: Delegated | null;
+  delegated: Staffed | null;
+  organized: Staffed | null;
 }
 
 export interface Stop {
@@ -140,9 +141,28 @@ export interface People {
   met: number;
   /** Not met at any competition of an earlier year. */
   new: number;
-  /** Up to three people met at three competitions or more; often empty. */
+  /** Up to five people met at three competitions or more, the most often met first; often empty. */
   together: Companion[];
-  hardest: { id: string; name: string; rounds: number; behind: number } | null;
+  /** The best podium shared with the first of `together`, the latest one when several are as good. */
+  podium: SharedPodium | null;
+  /** The first of `rivals`. */
+  hardest: Rival | null;
+  /** Up to five people who finished ahead in most of the rounds shared, the hardest first. */
+  rivals: Rival[];
+}
+
+export interface Rival {
+  id: string;
+  name: string;
+  rounds: number;
+  behind: number;
+}
+
+export interface SharedPodium {
+  competition: number;
+  event: string;
+  /** Everybody on it, in order of place. A shared place is there more than once. */
+  places: { id: string; name: string; place: number }[];
 }
 
 export interface Companion {
@@ -228,7 +248,8 @@ export interface Season {
   longest_break: { weeks: number; after: number; before: number } | null;
 }
 
-export interface Delegated {
+/** Competitions somebody delegated or organized, and with whom. */
+export interface Staffed {
   competitions: {
     id: string;
     name: string;
