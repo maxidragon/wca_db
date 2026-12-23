@@ -35,9 +35,9 @@ RANKS_SINGLE_PATH="$TMP_DIR/WCA_export_ranks_single.tsv"
 RANKS_AVERAGE_PATH="$TMP_DIR/WCA_export_ranks_average.tsv"
 INDEX_PATH="$TMP_DIR/deferred_indexes.sql"
 
-# The best ever ranks and the stored default statistics are built into the staging database
-# by the compiled backend. Check for it now rather than after an hour of importing.
-for compiled in compute_best_ever_ranks.js compute_statistics_defaults.js; do
+# The best ever ranks, wrapped and the stored default statistics are built into the staging
+# database by the compiled backend. Check for it now rather than after an hour of importing.
+for compiled in compute_best_ever_ranks.js compute_wrapped.js compute_statistics_defaults.js; do
   if [ ! -f "$SCRIPT_DIR/dist/$compiled" ]; then
     echo "dist/$compiled not found, run npm run build first" >&2
     exit 1
@@ -234,12 +234,15 @@ db "$NEW_DB_NAME" < "$SCRIPT_DIR/statistics_entries.sql"
 db "$NEW_DB_NAME" < "$SCRIPT_DIR/statistics_event_bests.sql"
 db "$NEW_DB_NAME" < "$SCRIPT_DIR/statistics_placings.sql"
 
-# Same for the derived tables the relations and best ever ranks pages read. Built after the
-# swap they would be missing from the live database until done, about half an hour.
+# Same for the derived tables the relations and best ever ranks pages and the wrapped endpoint
+# read. Built after the swap they would be missing from the live database until done, about
+# half an hour.
 step "Computing linkings"
 "$SCRIPT_DIR/compute_linkings.sh" "$NEW_DB_NAME"
 step "Computing best ever ranks"
 "$SCRIPT_DIR/compute_best_ever_ranks.sh" "$NEW_DB_NAME"
+step "Computing wrapped"
+"$SCRIPT_DIR/compute_wrapped.sh" "$NEW_DB_NAME"
 # Last, from the finished tables: the default view of every statistic, so the first visitor
 # after the swap does not wait for one to run. A statistic that fails here only runs live.
 step "Storing default statistics"

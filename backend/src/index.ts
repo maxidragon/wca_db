@@ -33,6 +33,7 @@ import {
   statisticsEntriesReady,
   statisticsTablesReady,
 } from "./statistics";
+import { createWrappedApp } from "./wrapped/endpoint";
 import {
   createUpcomingCompetitionsService,
   UpcomingCompetitionsInputError,
@@ -41,6 +42,20 @@ import {
 const PORT = process.env.PORT || 3001;
 
 const app = express();
+
+const database = {
+  host: process.env.DB_HOST || "localhost",
+  user: process.env.DB_USER || "root",
+  password: process.env.DB_PASS || "",
+  database: process.env.DB_NAME || "wca",
+  waitForConnections: true,
+};
+const pool = mysql.createPool({ ...database, connectionLimit: 10 });
+// Of its own, so that long statistics queries and public visitors never wait for each other.
+const wrappedPool = mysql.createPool({ ...database, connectionLimit: 4 });
+
+// Before the CORS below, which lets in only the frontend.
+app.use("/api/wrapped", createWrappedApp(wrappedPool));
 
 app.use(
   cors({
@@ -51,14 +66,6 @@ app.use(
 app.use(morgan("combined"));
 app.use(express.json());
 
-const pool = mysql.createPool({
-  host: process.env.DB_HOST || "localhost",
-  user: process.env.DB_USER || "root",
-  password: process.env.DB_PASS || "",
-  database: process.env.DB_NAME || "wca",
-  waitForConnections: true,
-  connectionLimit: 10,
-});
 // The Query Tool runs SQL its users write, so it gets a pool of its own that connects as a
 // read-only user. Unconfigured, the tool is off: it never falls back to the pool above.
 const queryPoolSettings = queryPoolConfig();

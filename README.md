@@ -22,6 +22,8 @@ Tools for querying and exploring the WCA developer database export: a SQL consol
 
 **What Place Would I Be** (`/what-place`): the world, continental and national place a result would take in the current rankings, next to the competitor's current ranks. It is also a tab of the Person page. [Details](docs/what-place.md)
 
+**Wrapped** (no page here): one competitor's year as one JSON document at `GET /api/wrapped/:personId/:year`, for a separate app that shows it. It is public and needs no login. The table behind it is computed after each import. [Details](docs/wrapped.md)
+
 ### Competitions
 
 **Upcoming Competitions** (`/upcoming-competitions`): every announced competition that has not ended yet, as a list or on an OpenStreetMap map. Besides region, dates, events and a name search, it filters by championships (include, exclude or only), competitor limit and registration status, and for a logged-in competitor, by countries they have not competed in. [Details](docs/upcoming-competitions.md)

@@ -13,12 +13,13 @@ Notes for working on this repository. The user-facing overview is in [README.md]
 - [docs/achievements.md](docs/achievements.md)
 - [docs/qualifications.md](docs/qualifications.md)
 - [docs/upcoming-competitions.md](docs/upcoming-competitions.md)
+- [docs/wrapped.md](docs/wrapped.md)
 
 Read the relevant doc before changing a feature, and update it in the same change when behaviour, an endpoint or a performance trade-off changes. A new page gets its own doc and a short paragraph in the README; the README stays an overview.
 
 ## Layout
 
-- `backend/`: Express + TypeScript on MariaDB. `src/index.ts` holds the routes; each feature has its own module (`query_tool.ts`, `statistics.ts`, `person.ts`, `nemeses.ts`, `qualifications.ts`, `relations.ts`, `achievements.ts`, `best_ever_ranks.ts`, `what_place.ts`, `upcoming_competitions.ts`). Tests are in `backend/test/*.test.cjs` and run against the compiled `dist/`.
+- `backend/`: Express + TypeScript on MariaDB. `src/index.ts` holds the routes; each feature has its own module (`query_tool.ts`, `statistics.ts`, `person.ts`, `nemeses.ts`, `qualifications.ts`, `relations.ts`, `achievements.ts`, `best_ever_ranks.ts`, `what_place.ts`, `upcoming_competitions.ts`, `wrapped/`). Tests are in `backend/test/*.test.cjs` and run against the compiled `dist/`.
 - `frontend/`: React + Vite + Tailwind, with one directory per page in `src/pages/`. `frontend/README.md` is the unmodified Vite template.
 - `backend/*.sh` and `backend/*.sql`: import and derived-table scripts, and `create_query_user.sh` / `query_user.sql` for the Query Tool's user. See below.
 
@@ -52,6 +53,7 @@ Derived data the features depend on:
 | `qualification_indexes.sql` | the import; deploy reruns it | Qualifications | 503 naming the file |
 | `linkings` | the import, or `compute_linkings.sh [--if-missing] [database]`; deploy runs `--if-missing` | Relations | 503 |
 | `best_ever_ranks` | the import (needs `npm run build` first), or `compute_best_ever_ranks.sh [--if-missing] [database]`; deploy runs `--if-missing` | Best Ever Ranks | 503 |
+| `wrapped` | the import (needs `npm run build` first), or `compute_wrapped.sh [--if-missing] [database]`; deploy runs `--if-missing` | `GET /api/wrapped/:personId/:year` | 503 |
 | `statistics_defaults` | the import (needs `npm run build` first), or `compute_statistics_defaults.sh [database]`; deploy runs it too, and it only computes what is missing | Statistics (each statistic's default view) | the statistic runs live |
 
 Every derived table is built in the staging database before the swap, so it matches the export it was computed from and is never missing from the live database. The swap is a single `RENAME` of every table, and the rebuild scripts build a `_new` table and rename it into place, so a manual rerun never empties a live table either. Keep new derived tables to the same pattern. Deploys do not import. A new derived table or index therefore needs an idempotent step in `.github/workflows/deploy.yml`, so a database imported before it existed still works. Follow the existing `--if-missing` pattern.
