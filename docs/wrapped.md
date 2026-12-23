@@ -39,7 +39,7 @@ The export is read once into typed arrays and everybody's document is worked out
 - **People met most often** need three competitions in common; the hardest opponent needs eight rounds in common and more than half of them lost. Head-to-head rounds do not count towards who finished ahead.
 - **A new place** is more than 10 km from every earlier one: the export spells one city in several ways.
 - **A miss** is a round decided by averages that the competitor did not advance from, or fourth place in a final. After a tie for second the podium ends at 2. Linked rounds are left out, because their advancement is shared.
-- **Places in a final** decide podiums and fourth places. In a linked final it is the place over both rounds (`global_pos`), so somebody who skipped the second round can still be on the podium. `pos` is the place within one round only.
+- **Places in a final** decide podiums and fourth places. In a linked final it is the place over both rounds (`global_pos`), so somebody who skipped the second round can still be on the podium. `pos` is the place within one round only, and decides every other final: in a head-to-head one `global_pos` follows the times, not the matches.
 - **Ranks** compare bests at the end of the previous year with those now, in the world and in the country the person competes for now.
 - **Fastest of the week** in a country needs at least five people from it with a result in that event that week. Weeks run from Monday to Sunday; one that crosses into another year is left out.
 - **Delegates** get a page for a year in which they only delegated.
