@@ -569,10 +569,12 @@ app.post(
   async (req: Request, res: Response) => {
     if (!queryPool) return res.status(503).json({ error: QUERY_TOOL_UNAVAILABLE });
 
-    const q = (req.body && req.body.query) as string;
+    // Without a JSON body Express leaves req.body undefined.
+    const body = req.body ?? {};
+    const q = body.query as string;
     // Left out, they default; given, they must be valid, which runUserQuery checks.
-    const page = req.body.page === undefined ? 1 : Number(req.body.page);
-    const pageSize = req.body.pageSize === undefined ? 50 : Number(req.body.pageSize);
+    const page = body.page === undefined ? 1 : Number(body.page);
+    const pageSize = body.pageSize === undefined ? 50 : Number(body.pageSize);
     const requestedBy = queryRequester(req);
 
     try {

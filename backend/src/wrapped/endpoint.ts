@@ -36,7 +36,7 @@ export function createWrappedApp(pool: Pool, options: Options = {}): Express {
 
   app.post("/login", express.json(), loginToWrapped);
 
-  app.get("/:personId/:year", ensureWrappedSession, async (req: Request, res: Response) => {
+  app.get("/:personId/:year", ensureWrappedSession, async (req: Request<{ personId: string; year: string }>, res: Response) => {
     const personId = req.params.personId.toUpperCase();
     if (!WCA_ID_RE.test(personId) || !YEAR_RE.test(req.params.year)) {
       return res.status(400).json({ error: "Expected a WCA ID and a year." });

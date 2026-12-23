@@ -1,0 +1,80 @@
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const { mkdtempSync, rmSync } = require("node:fs");
+const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
+const jwt = require("jsonwebtoken");
+
+const SECRET = "test-jwt-secret";
+const authorization = `Bearer ${jwt.sign({ wcaUserId: 1, username: "Ada" }, SECRET)}`;
+let server, base, directory;
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer().on("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+// The whole app, started from an empty directory so that it finds no .env, with a database host
+// that cannot exist: everything asked of it here must be answered before any query runs.
+before(async () => {
+  directory = mkdtempSync(path.join(os.tmpdir(), "wca-http-test-"));
+  const port = await freePort();
+  base = `http://127.0.0.1:${port}`;
+  server = spawn(process.execPath, [path.resolve(__dirname, "../dist/index.js")], {
+    cwd: directory,
+    env: {
+      PORT: String(port),
+      JWT_SECRET: SECRET,
+      DB_HOST: "db.invalid",
+      QUERY_DB_USER: "test_reader",
+    },
+  });
+  await new Promise((resolve, reject) => {
+    let stderr = "";
+    server.stderr.on("data", (chunk) => (stderr += chunk));
+    server.stdout.on("data", (chunk) => String(chunk).includes("listening") && resolve());
+    server.once("error", reject);
+    server.once("exit", (code) => reject(new Error(`The backend exited with ${code}: ${stderr}`)));
+  });
+}, { timeout: 20_000 });
+
+after(() => {
+  server?.kill();
+  if (directory) rmSync(directory, { recursive: true, force: true });
+});
+
+test("a query without a JSON body is malformed, not a server error", async () => {
+  const requests = [
+    {},
+    { headers: { "Content-Type": "application/json" }, body: "" },
+    { headers: { "Content-Type": "application/json" }, body: "{}" },
+    { headers: { "Content-Type": "text/plain" }, body: "SELECT 1" },
+  ];
+  for (const route of ["/api/query", "/api/query/export"]) {
+    for (const { headers, body } of requests) {
+      const response = await fetch(base + route, {
+        method: "POST",
+        headers: { ...headers, authorization },
+        body,
+      });
+      assert.equal(response.status, 400, `${route} ${JSON.stringify(body)}`);
+      assert.match((await response.json()).error, /^Only SELECT/);
+    }
+  }
+});
+
+test("a repeated or nested query parameter leaves the backend running", async () => {
+  for (const query of ["wca_id=a&wca_id=b", "wca_id[]=a", "wca_id[x]=a"]) {
+    const response = await fetch(`${base}/api/person?${query}`, { headers: { authorization } });
+    assert.ok(response.status >= 400, query);
+  }
+  const response = await fetch(`${base}/api/person?wca_id=bad`, { headers: { authorization } });
+  assert.equal(response.status, 400);
+});

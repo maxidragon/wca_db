@@ -57,7 +57,7 @@ function isSiteLogin(redirectUri: unknown): boolean {
 
 async function logIn(req: Request, res: Response, session: { audience?: string }) {
   try {
-    const { code, redirectUri } = req.body
+    const { code, redirectUri } = req.body ?? {}
     if (!code || !redirectUri) {
       return res.status(400).json({ message: "Missing code or redirectUri" })
     }
