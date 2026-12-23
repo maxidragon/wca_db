@@ -137,3 +137,10 @@ test("no session comes out of a login the WCA refuses", async () => {
   assert.equal((await wrongCode.json()).token, undefined);
   assert.equal((await logIn("/api/wrapped/login", { code: "good" })).status, 400);
 });
+
+test("a login without a body is malformed, not a server error", async () => {
+  for (const path of ["/api/wrapped/login", "/auth/wca/login"]) {
+    const response = await fetch(base + path, { method: "POST", headers: SITE });
+    assert.equal(response.status, 400, path);
+  }
+});
