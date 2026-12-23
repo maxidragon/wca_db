@@ -8,7 +8,8 @@
     "build": "tsc",
     "test": "npm run build && node --test \"test/*.test.cjs\"",
     "test:statistics": "npm run build && node --test test/statistics.test.cjs",
-    "compute:best-ever-ranks": "node dist/compute_best_ever_ranks.js"
+    "compute:best-ever-ranks": "node dist/compute_best_ever_ranks.js",
+    "compute:wrapped": "node dist/compute_wrapped.js"
   },
   "dependencies": {
     "@types/jsonwebtoken": "^9.0.10",
