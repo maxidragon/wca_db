@@ -5,9 +5,10 @@ set -euo pipefail
 # hand to rebuild it for an existing database. Needs `npm run build` first. The new table is
 # swapped in only once it is complete, so the endpoint keeps working meanwhile.
 #
-# --if-missing builds it only when it is absent or lacks one of the years on offer, which is what a deploy wants.
+# --if-outdated builds it only when it is absent or was built by other code than this, which
+# is what a deploy wants. The table's comment holds the version of the code that built it.
 #
-# Usage: ./compute_wrapped.sh [--if-missing] [database]
+# Usage: ./compute_wrapped.sh [--if-outdated] [database]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -f "$SCRIPT_DIR/.env" ]; then
@@ -16,9 +17,9 @@ if [ -f "$SCRIPT_DIR/.env" ]; then
   set +a
 fi
 
-IF_MISSING=0
-if [ "${1:-}" = "--if-missing" ]; then
-  IF_MISSING=1
+IF_OUTDATED=0
+if [ "${1:-}" = "--if-outdated" ]; then
+  IF_OUTDATED=1
   shift
 fi
 
@@ -26,17 +27,13 @@ DB_USER="${DB_USER:-root}"
 DB_PASS="${DB_PASS:-}"
 DB_NAME="${1:-${DB_NAME:-wca}}"
 
-if [ "$IF_MISSING" = "1" ]; then
-  YEARS="$(node -p 'require(process.argv[1]).WRAPPED_YEARS.join(" ")' "$SCRIPT_DIR/dist/wrapped/years.js")"
-  MISSING=0
-  for YEAR in $YEARS; do
-    # Absent errors, which counts as missing just like a year without rows.
-    EXISTING="$(mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" \
-      -Nse "SELECT EXISTS (SELECT 1 FROM wrapped WHERE year = $YEAR)" 2>/dev/null || echo 0)"
-    [ "${EXISTING:-0}" = "1" ] || MISSING=1
-  done
-  if [ "$MISSING" = "0" ]; then
-    echo "Wrapped already present in $DB_NAME, skipping."
+if [ "$IF_OUTDATED" = "1" ]; then
+  VERSION="$(node -p 'require(process.argv[1]).wrappedCodeVersion()' "$SCRIPT_DIR/dist/wrapped/code_version.js")"
+  BUILT_BY="$(mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" -Nse \
+    "SELECT table_comment FROM information_schema.tables
+     WHERE table_schema = DATABASE() AND table_name = 'wrapped'")"
+  if [ "$BUILT_BY" = "$VERSION" ]; then
+    echo "Wrapped in $DB_NAME is up to date, skipping."
     exit 0
   fi
 fi

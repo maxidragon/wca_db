@@ -23,7 +23,7 @@ The app validates what it gets. Adding a field is safe; renaming or removing one
 
 ## The table
 
-`wrapped` has one row per person and year: `person_id`, `year` and the document in `data`. `compute_wrapped.sh` builds it, as part of every import and on a deploy that finds it or one of its years missing. A deploy does not notice that the format changed: run the script by hand then. It is built as `wrapped_new` and swapped in once complete.
+`wrapped` has one row per person and year: `person_id`, `year` and the document in `data`. `compute_wrapped.sh` builds it, as part of every import, and on a deploy that finds it missing or built by other code. The table's comment holds the version of the code that built it: a hash of the compiled `wrapped/`, `compute_wrapped.js` and `relations.js` (`wrapped/code_version.ts`). It is built as `wrapped_new` and swapped in once complete.
 
 The years are listed in `WRAPPED_YEARS` in `wrapped/years.ts`. For 2026 so far there are about 61,000 people: 335 MB of documents, one to one and a half minutes and about half a gigabyte of memory. Another year costs about as much again in disk and time.
 

@@ -8,6 +8,7 @@ const jwt = require("jsonwebtoken");
 // Read once when the module loads, so it has to be set before the require.
 process.env.JWT_SECRET = "test-jwt-secret";
 const { computeWrapped } = require("../dist/compute_wrapped");
+const { wrappedCodeVersion } = require("../dist/wrapped/code_version");
 const { createWrappedApp, networkOf } = require("../dist/wrapped/endpoint");
 
 const socket = process.env.TEST_DB_SOCKET;
@@ -394,6 +395,14 @@ test("a rebuild swaps the finished table in and leaves nothing behind", { skip: 
   assert.equal((await documentOf("2025ADAA01")).totals.rounds, 7);
   const [leftovers] = await admin.query("SHOW TABLES LIKE 'wrapped\\_%'");
   assert.deepEqual(leftovers, []);
+});
+
+test("the table says which code built it", { skip: !socket }, async () => {
+  const [[table]] = await pool.query(
+    `SELECT table_comment AS builtBy FROM information_schema.tables
+     WHERE table_schema = DATABASE() AND table_name = 'wrapped'`
+  );
+  assert.equal(table.builtBy, wrappedCodeVersion());
 });
 
 test("anybody logged in can read a year from any site", { skip: !socket }, () =>

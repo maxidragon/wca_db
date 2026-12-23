@@ -14,6 +14,7 @@ import {
   loadYearResults,
   query,
 } from "./wrapped/data";
+import { wrappedCodeVersion } from "./wrapped/code_version";
 import { createWrappedBuilder } from "./wrapped/document";
 import { WRAPPED_YEARS } from "./wrapped/years";
 
@@ -48,7 +49,8 @@ export async function computeWrapped(
        year SMALLINT NOT NULL,
        data MEDIUMTEXT NOT NULL,
        PRIMARY KEY (person_id, year)
-     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+       COMMENT='${wrappedCodeVersion()}'`
   );
   let written = 0;
   for (const year of years) written += await writeYear(connection, year, log);
