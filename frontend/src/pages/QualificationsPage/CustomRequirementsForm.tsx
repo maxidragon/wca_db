@@ -71,6 +71,8 @@ export default function CustomRequirementsForm({
     kind: "limit",
     value: "",
   });
+  // The initializer runs once, before there are any rows, so it may count with the ref.
+  // eslint-disable-next-line react-hooks/refs
   const [rows, setRows] = useState<Row[]>(() =>
     initial.length > 0
       ? initial.map((requirement) => toRow(requirement, nextKey.current++))

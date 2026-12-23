@@ -363,9 +363,11 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
   // The editor binds its shortcut once, on mount, so it calls through this ref to reach the
   // handler of the latest render rather than the one from the first.
   const executeFromShortcut = useRef(() => {});
-  executeFromShortcut.current = () => {
-    if (!isLoading) handleExecute(1);
-  };
+  useEffect(() => {
+    executeFromShortcut.current = () => {
+      if (!isLoading) handleExecute(1);
+    };
+  });
 
   const handleShare = () => {
     const base = window.location.origin + window.location.pathname;

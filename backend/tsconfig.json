@@ -4,7 +4,9 @@
     "module": "CommonJS",
     "strict": true,
     "esModuleInterop": true,
+    "rootDir": "src",
     "outDir": "dist",
+    "types": ["node", "passport"],
     "skipLibCheck": true
   },
   "include": ["src/**/*"]
