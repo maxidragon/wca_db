@@ -6,6 +6,7 @@ import { SegmentedControl, StatTile, WCA_ORIGIN } from "./components";
 import { CompetitionsTable, StaffedTable } from "./CompetitionTables";
 import Overview from "./Overview";
 import PersonResults from "./PersonResults";
+import WhatPlace from "../WhatPlacePage/WhatPlace";
 import {
   RESULT_GROUPINGS,
   type PersonProfile,
@@ -13,7 +14,7 @@ import {
   type ResultsState,
 } from "./types";
 
-const TABS = ["overview", "results", "competitions", "delegated", "organized"] as const;
+const TABS = ["overview", "results", "competitions", "delegated", "organized", "what-if"] as const;
 type Tab = (typeof TABS)[number];
 
 const TAB_LABELS: Record<Tab, string> = {
@@ -22,6 +23,7 @@ const TAB_LABELS: Record<Tab, string> = {
   competitions: "Competitions",
   delegated: "Delegated",
   organized: "Organized",
+  "what-if": "What if",
 };
 
 /** Loads the competitor's results the first time they are asked for, then keeps them. */
@@ -80,7 +82,11 @@ export default function PersonProfileView({ profile }: { profile: PersonProfile 
   const selectTab = (next: Tab) =>
     updateParams({
       tab: next === "overview" ? null : next,
-      ...(next === "results" ? {} : { by: null, event: null }),
+      // Results and What if each keep an event of their own.
+      by: null,
+      event: null,
+      type: null,
+      result: null,
     });
 
   const tabOptions = TABS.map((option) => ({
@@ -162,7 +168,13 @@ export default function PersonProfileView({ profile }: { profile: PersonProfile 
 
       <div role="tabpanel">
         {tab === "overview" && <Overview profile={profile} />}
-        {tab !== "overview" && (
+        {tab === "what-if" && (
+          <section className="rounded-lg border border-gray-200 bg-white p-4">
+            <h3 className="mb-4 font-semibold text-gray-700">What place would they be if…</h3>
+            <WhatPlace wcaId={person.wca_id} />
+          </section>
+        )}
+        {tab !== "overview" && tab !== "what-if" && (
           <section className="rounded-lg border border-gray-200 bg-white">
             {tab === "results" && (
               <PersonResults
