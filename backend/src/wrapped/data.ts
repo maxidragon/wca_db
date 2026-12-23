@@ -6,6 +6,7 @@
  * and never touch the database.
  */
 import { Connection, RowDataPacket } from "mysql2";
+import { STAFF_ASSIGNMENTS, StaffRole } from "../relations";
 import { Point } from "./stats";
 
 export interface Competition {
@@ -498,29 +499,31 @@ export async function loadScrambles(
   return scrambles;
 }
 
-/** People who delegated, by competition, for competitions of the year that have results. */
-export async function loadDelegates(
+/** People who delegated or organized, by competition, for competitions of the year that have results. */
+export async function loadStaff(
   connection: Connection,
+  role: StaffRole,
   competitionsWithResults: Map<string, number>,
   personIndex: Map<string, number>
 ): Promise<Map<number, number[]>> {
+  const { table, userColumn } = STAFF_ASSIGNMENTS[role];
   const rows = await query(
     connection,
-    `SELECT cd.competition_id, u.wca_id
-     FROM competition_delegates cd JOIN users u ON u.id = cd.delegate_id
+    `SELECT assignment.competition_id, u.wca_id
+     FROM ${table} assignment JOIN users u ON u.id = assignment.${userColumn}
      WHERE u.wca_id IS NOT NULL
-     ORDER BY cd.competition_id, u.wca_id`
+     ORDER BY assignment.competition_id, u.wca_id`
   );
-  const delegates = new Map<number, number[]>();
+  const staff = new Map<number, number[]>();
   for (const row of rows) {
     const competition = competitionsWithResults.get(row.competition_id);
     const person = personIndex.get(row.wca_id);
     if (competition === undefined || person === undefined) continue;
-    const list = delegates.get(competition);
+    const list = staff.get(competition);
     if (list) list.push(person);
-    else delegates.set(competition, [person]);
+    else staff.set(competition, [person]);
   }
-  return delegates;
+  return staff;
 }
 
 export async function loadEvents(connection: Connection): Promise<string[]> {

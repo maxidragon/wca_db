@@ -168,13 +168,15 @@ export const STAFF_ASSIGNMENTS = {
   organized: { table: "competition_organizers", userColumn: "organizer_id" },
 } as const;
 
+export type StaffRole = keyof typeof STAFF_ASSIGNMENTS;
+
 /**
  * Competitions both people delegated or organized. Assignments exist long before a
  * competition is held, so cancelled ones and those yet to start do not count.
  */
 export async function staffedTogether(
   pool: Pool,
-  role: keyof typeof STAFF_ASSIGNMENTS,
+  role: StaffRole,
   wcaId1: string,
   wcaId2: string
 ): Promise<CompetitionTogether[]> {

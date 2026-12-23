@@ -7,10 +7,10 @@ import {
   loadCareers,
   loadCompetitions,
   loadCountries,
-  loadDelegates,
   loadEvents,
   loadPeople,
   loadScrambles,
+  loadStaff,
   loadYearResults,
   query,
 } from "./wrapped/data";
@@ -108,10 +108,13 @@ async function writeYear(
   const withResults = new Map(
     results.rounds.map(({ competition }) => [competitions[competition].id, competition])
   );
-  const delegates = await loadDelegates(connection, withResults, personIndex);
+  const staff = {
+    delegated: await loadStaff(connection, "delegated", withResults, personIndex),
+    organized: await loadStaff(connection, "organized", withResults, personIndex),
+  };
   const builder = createWrappedBuilder(
     { year, countries, people, events, competitions, results, careers },
-    delegates
+    staff
   );
   const scrambles = await loadScrambles(connection, builder.scramblesNeeded);
   const lastYear = await loadAttemptsOfMainEvent(

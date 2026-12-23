@@ -30,6 +30,7 @@ const PEOPLE = [
   ["2026IVYI01", "Ivy", "Poland"],
   ["2026JONJ01", "Jon", "Poland"],
   ["2024KIMK01", "Kim", "Poland"],
+  ["2012LEOL01", "Leo", "Poland"],
 ];
 
 const COMPETITIONS = [
@@ -151,9 +152,11 @@ before(async () => {
     "CREATE TABLE result_attempts (result_id INT, attempt_number INT, value INT, PRIMARY KEY (result_id, attempt_number))",
     "CREATE TABLE scrambles (round_id INT, group_id VARCHAR(3), is_extra INT, scramble_num INT, scramble TEXT)",
     "CREATE TABLE users (id INT PRIMARY KEY, wca_id VARCHAR(10))",
-    "INSERT INTO users VALUES (1,'2010FAYF01'),(2,'2025BENB01'),(3,NULL)",
+    "INSERT INTO users VALUES (1,'2010FAYF01'),(2,'2025BENB01'),(3,NULL),(4,'2025ADAA01'),(5,'2012LEOL01')",
     "CREATE TABLE competition_delegates (competition_id VARCHAR(32), delegate_id INT)",
     "INSERT INTO competition_delegates VALUES ('First2026',1),('First2026',2),('Second2026',1),('Old2025',2)",
+    "CREATE TABLE competition_organizers (competition_id VARCHAR(32), organizer_id INT)",
+    "INSERT INTO competition_organizers VALUES ('Old2025',5),('First2026',4),('First2026',5),('First2026',3),('Third2026',5)",
     "CREATE TABLE wca_statistics_metadata (field VARCHAR(50), value VARCHAR(50))",
     "INSERT INTO wca_statistics_metadata VALUES ('export_timestamp','2026-12-01T00:00:00Z')",
   ]) {
@@ -211,7 +214,7 @@ test("the endpoint says it is not ready while the table is missing", { skip: !so
 );
 
 test("a competitor's year is put together from the export", { skip: !socket }, async () => {
-  assert.equal(await computeWrapped(builder, [2026]), 10);
+  assert.equal(await computeWrapped(builder, [2026]), 11);
   const ada = await documentOf("2025ADAA01");
 
   assert.deepEqual(ada.person, { id: "2025ADAA01", name: "Ada", country: "Poland", iso2: "PL" });
@@ -273,10 +276,19 @@ test("a competitor's year is put together from the export", { skip: !socket }, a
   assert.equal(ada.people.new, 3);
   assert.deepEqual(
     ada.people.together.map(({ name }) => name),
-    ["Ben", "Cyd", "Eve"],
+    ["Ben", "Cyd", "Eve", "Gus"],
   );
   assert.deepEqual(ada.people.together[0], {
     id: "2025BENB01", name: "Ben", competitions: 3, rounds: 6, ahead: 1, behind: 5, podiums: 1,
+  });
+  assert.deepEqual(ada.people.podium, {
+    competition: 3,
+    event: "333",
+    places: [
+      { id: "2025ADAA01", name: "Ada", place: 1 },
+      { id: "2025BENB01", name: "Ben", place: 2 },
+      { id: "2026CYDC01", name: "Cyd", place: 3 },
+    ],
   });
 
   assert.equal(ada.misses.fourth_places, 2);
@@ -300,6 +312,15 @@ test("a competitor's year is put together from the export", { skip: !socket }, a
   assert.deepEqual(ada.oddities.repeated.competitions, [0, 1]);
   assert.equal(ada.oddities.counting.value, 880);
   assert.equal(ada.delegated, null);
+  assert.deepEqual(ada.organized, {
+    competitions: [
+      {
+        id: "First2026", name: "First2026", city: "Krakow", country: "Poland", iso2: "PL",
+        start: "2026-01-10", with: ["Leo"],
+      },
+    ],
+    with: [{ id: "2012LEOL01", name: "Leo", competitions: 1 }],
+  });
 
   const eve = await documentOf("2026EVEE01");
   assert.equal(eve.first_year, true);
@@ -326,7 +347,7 @@ test("a linked final is placed over both of its rounds", { skip: !socket }, asyn
 
 test("people met are counted without anybody met three times", { skip: !socket }, async () => {
   const { people } = await documentOf("2026DEED01");
-  assert.deepEqual(people, { met: 3, new: 3, together: [], hardest: null });
+  assert.deepEqual(people, { met: 3, new: 3, together: [], podium: null, hardest: null, rivals: [] });
 });
 
 test("somebody who only delegated has a page with that part alone", { skip: !socket }, async () => {
@@ -339,6 +360,17 @@ test("somebody who only delegated has a page with that part alone", { skip: !soc
     [["First2026", ["Ben"]], ["Second2026", []]],
   );
   assert.deepEqual(fay.delegated.with, [{ id: "2025BENB01", name: "Ben", competitions: 1 }]);
+  assert.equal(fay.organized, null);
+});
+
+test("somebody who only organized has a page with that part alone", { skip: !socket }, async () => {
+  const leo = await documentOf("2012LEOL01");
+  assert.deepEqual(leo.competitions, []);
+  assert.equal(leo.delegated, null);
+  assert.deepEqual(
+    leo.organized.competitions.map(({ id, with: others }) => [id, others]),
+    [["First2026", ["Ada"]], ["Third2026", []]],
+  );
 });
 
 test("a rebuild swaps the finished table in and leaves nothing behind", { skip: !socket }, async () => {
