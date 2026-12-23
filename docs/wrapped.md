@@ -15,7 +15,7 @@ One competitor's year as one JSON document, for a separate app that shows it. Th
 
 ## The login
 
-`POST /api/wrapped/login` takes `{ "code", "redirectUri" }` from the WCA login and answers `{ "token", "userInfo" }`, as `/auth/wca/login` does. The session lasts seven days and is good for the wrapped data only: every other route refuses it, because the app is served from another site and keeps the token there. The app uses the same WCA OAuth application, so its address has to be one of the redirect addresses of that application.
+`POST /api/wrapped/login` takes `{ "code", "redirectUri" }` from the WCA login and answers `{ "token", "userInfo" }`, as `/auth/wca/login` does. The session lasts seven days and is good for the wrapped data only: every other route refuses it, because the app is served from another site and keeps the token there. The app uses the same WCA OAuth application, so its address has to be one of the redirect addresses of that application. `/auth/wca/login` takes only codes issued for `/auth/login`, so the app must not use that path.
 
 ## Changing the format
 

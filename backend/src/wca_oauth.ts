@@ -31,12 +31,28 @@ interface WcaUserInfo {
  */
 const WRAPPED_AUDIENCE = "wrapped"
 
+/** Where the WCA sends people back to on this site, whatever its origin: see `App.tsx`. */
+const SITE_LOGIN_PATH = "/auth/login"
+
+/**
+ * Takes only codes issued for the login page of this site. The wrapped page uses the same WCA
+ * application, so without this a code read from its address would buy a session for everything.
+ */
 export async function loginWithWca(req: Request, res: Response, _next: NextFunction) {
+  const redirectUri = req.body?.redirectUri
+  if (redirectUri && !isSiteLogin(redirectUri)) {
+    return res.status(400).json({ message: "Not a redirect address of this site" })
+  }
   return logIn(req, res, {})
 }
 
 export async function loginToWrapped(req: Request, res: Response) {
   return logIn(req, res, { audience: WRAPPED_AUDIENCE })
+}
+
+function isSiteLogin(redirectUri: unknown): boolean {
+  if (typeof redirectUri !== "string" || !URL.canParse(redirectUri)) return false
+  return new URL(redirectUri).pathname === SITE_LOGIN_PATH
 }
 
 async function logIn(req: Request, res: Response, session: { audience?: string }) {

@@ -5,6 +5,7 @@ const jwt = require("jsonwebtoken");
 
 const SECRET = "test-jwt-secret";
 const APP = "https://wrapped.example/app/";
+const SITE_LOGIN = "https://main.example/auth/login";
 const SITE = { Origin: "https://wrapped.example" };
 
 let wca, server, base, exchanged;
@@ -18,12 +19,13 @@ function listen(app) {
 const addressOf = (started) => `http://127.0.0.1:${started.address().port}`;
 
 before(async () => {
-  // Stands in for the WCA: it knows one code, issued for the address of the app.
+  // Stands in for the WCA: it knows one code for the app and one for this site.
   const stub = express();
   stub.use(express.json());
   stub.post("/oauth/token", (req, res) => {
     exchanged = req.body;
-    if (req.body.code !== "good" || req.body.redirect_uri !== APP) {
+    const issuedFor = { good: APP, "good-here": SITE_LOGIN }[req.body.code];
+    if (issuedFor === undefined || req.body.redirect_uri !== issuedFor) {
       return res.status(400).json({ error: "invalid_grant" });
     }
     res.json({ access_token: "wca-token" });
@@ -86,10 +88,23 @@ test("a login on the wrapped page opens the wrapped data and nothing else", asyn
 });
 
 test("a login on this site opens everything but the wrapped data", async () => {
-  const response = await logIn("/auth/wca/login", { code: "good", redirectUri: APP });
+  const response = await logIn("/auth/wca/login", {
+    code: "good-here",
+    redirectUri: SITE_LOGIN,
+  });
   const { token } = await response.json();
   assert.equal(await statusWith("/api/other", token), 200);
   assert.equal(await statusWith(YEAR, token), 401);
+});
+
+test("a code issued for the wrapped page buys no session for this site", async () => {
+  exchanged = null;
+  for (const redirectUri of [APP, `${APP}?next=/auth/login`, "/auth/login", [SITE_LOGIN]]) {
+    const response = await logIn("/auth/wca/login", { code: "good", redirectUri });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).token, undefined);
+  }
+  assert.equal(exchanged, null);
 });
 
 test("a year is refused without a session of the wrapped page", async () => {
