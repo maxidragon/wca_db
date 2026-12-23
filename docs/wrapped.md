@@ -2,17 +2,24 @@
 
 One competitor's year as one JSON document, for a separate app that shows it. There is no page for it here.
 
-`GET /api/wrapped/:personId/:year` needs no login and may be read from any site: everything in it is public on the WCA site too. It is the only route like that, so it is an Express app of its own, mounted before the global CORS and session handling in `index.ts`.
+`GET /api/wrapped/:personId/:year` needs a session: `Authorization: Bearer <token>`. Anybody with a WCA account can read anybody's year. Both routes here answer any site, so they are an Express app of their own, mounted before the global CORS in `index.ts`.
 
 | Status | When |
 |---|---|
 | 200 | `{ "exported_at": …, "wrapped": … }`. The document's format is [`backend/src/wrapped/format.ts`](../backend/src/wrapped/format.ts), with a comment on every field that needs one. |
 | 400 | Not a WCA ID, or not one of the years on offer. |
+| 401 | No session, an expired one, or one from the login of this site. |
 | 404 | No results and nothing delegated that year. `person` names the competitor and their last competition, or is null when nobody has that WCA ID. |
 | 429 | More than 60 requests in a minute from one address, or from one /64 network with IPv6. Counted in memory. |
 | 503 | The table is missing or empty, or the database cannot be read. |
 
-**Changing the format:** the app validates what it gets. Adding a field is safe; renaming or removing one breaks the app until it is updated too.
+## The login
+
+`POST /api/wrapped/login` takes `{ "code", "redirectUri" }` from the WCA login and answers `{ "token", "userInfo" }`, as `/auth/wca/login` does. The session lasts seven days and is good for the wrapped data only: every other route refuses it, because the app is served from another site and keeps the token there. The app uses the same WCA OAuth application, so its address has to be one of the redirect addresses of that application. `/auth/wca/login` takes only codes issued for `/auth/login`, so the app must not use that path.
+
+## Changing the format
+
+The app validates what it gets. Adding a field is safe; renaming or removing one breaks the app until it is updated too.
 
 ## The table
 
