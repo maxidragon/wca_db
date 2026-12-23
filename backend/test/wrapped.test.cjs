@@ -3,12 +3,18 @@ const assert = require("node:assert/strict");
 const express = require("express");
 const mysql = require("mysql2");
 const mysqlPromise = require("mysql2/promise");
+const jwt = require("jsonwebtoken");
+
+// Read once when the module loads, so it has to be set before the require.
+process.env.JWT_SECRET = "test-jwt-secret";
 const { computeWrapped } = require("../dist/compute_wrapped");
 const { createWrappedApp, networkOf } = require("../dist/wrapped/endpoint");
 
 const socket = process.env.TEST_DB_SOCKET;
 const database = `wca_wrapped_test_${process.pid}`;
 let admin, builder, pool;
+
+const session = jwt.sign({ wcaUserId: 1 }, "test-jwt-secret", { audience: "wrapped", expiresIn: "7d" });
 
 const five = (time) => Array(5).fill(time);
 
@@ -181,7 +187,9 @@ async function withServer(options, run) {
   await new Promise((resolve) => server.once("listening", resolve));
   try {
     const base = `http://127.0.0.1:${server.address().port}/api/wrapped`;
-    await run((path, init) => fetch(base + path, init));
+    await run((path, headers) =>
+      fetch(base + path, { headers: { Authorization: `Bearer ${session}`, ...headers } }),
+    );
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
@@ -356,13 +364,13 @@ test("a rebuild swaps the finished table in and leaves nothing behind", { skip: 
   assert.deepEqual(leftovers, []);
 });
 
-test("anybody can read a year from any site, without a login", { skip: !socket }, () =>
+test("anybody logged in can read a year from any site", { skip: !socket }, () =>
   withServer({}, async (get) => {
-    const response = await get("/2025adaa01/2026", { headers: { Origin: "https://example.com" } });
+    const response = await get("/2025adaa01/2026", { Origin: "https://example.com" });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("access-control-allow-origin"), "*");
     assert.equal(response.headers.get("access-control-allow-credentials"), null);
-    assert.match(response.headers.get("cache-control"), /^public/);
+    assert.match(response.headers.get("cache-control"), /^private/);
     const body = await response.json();
     assert.equal(body.exported_at, "2026-12-01T00:00:00Z");
     assert.deepEqual(body.wrapped, await documentOf("2025ADAA01"));
@@ -390,7 +398,7 @@ test("a year without competitions is a 404 naming the last one", { skip: !socket
 test("one address gets so many requests a minute", { skip: !socket }, async () => {
   let now = 0;
   await withServer({ requestsPerWindow: 2, now: () => now }, async (get) => {
-    const from = (address) => get("/2025ADAA01/2026", { headers: { "X-Forwarded-For": address } });
+    const from = (address) => get("/2025ADAA01/2026", { "X-Forwarded-For": address });
     assert.equal((await from("192.0.2.1")).status, 200);
     assert.equal((await from("192.0.2.1")).status, 200);
     const refused = await from("192.0.2.1");

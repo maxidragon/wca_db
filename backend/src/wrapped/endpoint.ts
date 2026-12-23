@@ -2,6 +2,7 @@ import { isIPv6 } from "node:net";
 import express, { Express, NextFunction, Request, Response } from "express";
 import cors from "cors";
 import { Pool, RowDataPacket } from "mysql2/promise";
+import { ensureWrappedSession, loginToWrapped } from "../wca_oauth";
 import { romanName } from "./data";
 import { WRAPPED_YEARS } from "./years";
 
@@ -20,19 +21,22 @@ interface Options {
 }
 
 /**
- * The public endpoint the wrapped page reads, from any site and without a login: everything it
- * returns is on the WCA site too. An app of its own, to be mounted before the global CORS and
- * session handling, so neither its open origin nor its proxy setting reaches other routes.
+ * What the wrapped page logs in with and reads, from another site. An app of its own, to be
+ * mounted before the global CORS, so neither its open origin nor its proxy setting reaches other
+ * routes. Any origin will do: a session travels in a header, which no other site can add, and the
+ * WCA hands a login code only to the addresses registered with it.
  */
 export function createWrappedApp(pool: Pool, options: Options = {}): Express {
   const app = express();
   // The web server on this machine passes the visitor's address on. Without this everybody
   // would share one limit.
   app.set("trust proxy", "loopback");
-  app.use(cors({ origin: "*", methods: ["GET"] }));
+  app.use(cors({ origin: "*", methods: ["GET", "POST"] }));
   app.use(limitRequests(options));
 
-  app.get("/:personId/:year", async (req: Request, res: Response) => {
+  app.post("/login", express.json(), loginToWrapped);
+
+  app.get("/:personId/:year", ensureWrappedSession, async (req: Request, res: Response) => {
     const personId = req.params.personId.toUpperCase();
     if (!WCA_ID_RE.test(personId) || !YEAR_RE.test(req.params.year)) {
       return res.status(400).json({ error: "Expected a WCA ID and a year." });
@@ -48,7 +52,7 @@ export function createWrappedApp(pool: Pool, options: Options = {}): Express {
       );
       if (stored) {
         const exportedAt = await exportTimestamp(pool);
-        res.set("Cache-Control", `public, max-age=${MAX_AGE_SECONDS}`).type("json");
+        res.set("Cache-Control", `private, max-age=${MAX_AGE_SECONDS}`).type("json");
         // Stored as JSON already; parsing it only to write it again would be wasted work.
         return res.send(`{"exported_at":${JSON.stringify(exportedAt)},"wrapped":${stored.data}}`);
       }

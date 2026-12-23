@@ -25,7 +25,21 @@ interface WcaUserInfo {
   }
 }
 
+/**
+ * The audience of a session started on the wrapped page. That page is served from another site,
+ * next to pages that are not ours, so a session from there opens the wrapped data and nothing else.
+ */
+const WRAPPED_AUDIENCE = "wrapped"
+
 export async function loginWithWca(req: Request, res: Response, _next: NextFunction) {
+  return logIn(req, res, {})
+}
+
+export async function loginToWrapped(req: Request, res: Response) {
+  return logIn(req, res, { audience: WRAPPED_AUDIENCE })
+}
+
+async function logIn(req: Request, res: Response, session: { audience?: string }) {
   try {
     const { code, redirectUri } = req.body
     if (!code || !redirectUri) {
@@ -69,7 +83,7 @@ export async function loginWithWca(req: Request, res: Response, _next: NextFunct
       roles: [] as string[],
     }
 
-    const token = jwt.sign(payload, JWT_SECRET, { expiresIn: "7d" })
+    const token = jwt.sign(payload, JWT_SECRET, { ...session, expiresIn: "7d" })
 
     return res.status(200).json({
       token,
@@ -108,9 +122,24 @@ export function ensureAuthenticated(req: Request, res: Response, next: NextFunct
   }
   try {
     const decoded = jwt.verify(token, JWT_SECRET)
+    // A session with an audience is good only where that audience is asked for.
+    if (typeof decoded === "string" || decoded.aud !== undefined) {
+      return res.status(401).json({ error: "Invalid token" })
+    }
     ;(req as any).user = decoded
     next()
   } catch (err) {
     return res.status(401).json({ error: "Invalid token" })
   }
+}
+
+/** Lets in a session from `loginToWrapped`, and no other. */
+export function ensureWrappedSession(req: Request, res: Response, next: NextFunction) {
+  const token = req.headers.authorization?.split(" ")[1] ?? ""
+  try {
+    jwt.verify(token, JWT_SECRET, { audience: WRAPPED_AUDIENCE })
+  } catch {
+    return res.status(401).json({ error: "Log in with your WCA account." })
+  }
+  next()
 }
