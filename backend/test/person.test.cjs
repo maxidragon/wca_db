@@ -5,21 +5,20 @@ const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const { getPersonProfile, getPersonResults } = require("../dist/person");
 
-// The entry table is built from the statements that ship, so the profile is read from the
-// same table an import produces rather than from a restatement of it.
-const buildStatisticsEntries = async (target) => {
-  const file = readFileSync(
-    path.join(__dirname, "..", "statistics_entries.sql"),
-    "utf8",
-  );
-  for (const statement of file
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("--"))
-    .join("\n")
-    .split(";")
-    .map((part) => part.trim())
-    .filter(Boolean))
-    await target.query(statement);
+// The derived tables are built from the statements that ship, so the profile is read from
+// the same tables an import produces rather than from a restatement of them.
+const buildStatisticsTables = async (target) => {
+  for (const name of ["statistics_entries.sql", "statistics_places.sql"]) {
+    const file = readFileSync(path.join(__dirname, "..", name), "utf8");
+    for (const statement of file
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("--"))
+      .join("\n")
+      .split(";")
+      .map((part) => part.trim())
+      .filter(Boolean))
+      await target.query(statement);
+  }
 };
 
 const socket = process.env.TEST_DB_SOCKET;
@@ -47,7 +46,10 @@ before(async () => {
     "CREATE TABLE users (id INT PRIMARY KEY,wca_id VARCHAR(10))",
     "CREATE TABLE competition_delegates (competition_id VARCHAR(40),delegate_id INT)",
     "CREATE TABLE competition_organizers (competition_id VARCHAR(40),organizer_id INT)",
-    "CREATE TABLE results (id INT PRIMARY KEY,person_id VARCHAR(10),country_id VARCHAR(30),competition_id VARCHAR(40),event_id VARCHAR(10),round_type_id VARCHAR(2),pos INT,best INT,average INT,regional_single_record VARCHAR(5),regional_average_record VARCHAR(5))",
+    "CREATE TABLE results (id INT PRIMARY KEY,person_id VARCHAR(10),country_id VARCHAR(30),competition_id VARCHAR(40),event_id VARCHAR(10),round_type_id VARCHAR(2),pos INT,best INT,average INT,regional_single_record VARCHAR(5),regional_average_record VARCHAR(5),round_id INT,format_id CHAR(1),global_pos INT)",
+    "CREATE TABLE rounds (id INT PRIMARY KEY,number INT,linked_round_id INT)",
+    // Rounds 2 and 3, and 4 and 5, are linked finals.
+    "INSERT INTO rounds VALUES (1,1,NULL),(2,1,2),(3,2,2),(4,1,4),(5,2,4)",
     "CREATE TABLE result_attempts (result_id INT,attempt_number INT,value INT,PRIMARY KEY(result_id,attempt_number))",
     "CREATE TABLE ranks_single (person_id VARCHAR(10),event_id VARCHAR(10),best INT,world_rank INT,continent_rank INT,country_rank INT,PRIMARY KEY(person_id,event_id))",
     "CREATE TABLE ranks_average LIKE ranks_single",
@@ -56,7 +58,7 @@ before(async () => {
     "INSERT INTO events VALUES ('222','2x2x2 Cube',10),('333','3x3x3 Cube',20),('333bf','3x3x3 Blindfolded',30)",
     // Alice's second sub id carries the name and country she competed under before: the
     // profile must report the current ones.
-    "INSERT INTO persons VALUES ('2025AAAA01',1,'Alice','Poland'),('2025AAAA01',2,'Old Alice','China'),('2025BBBB01',1,'Bob','Poland'),('2025CCCC01',1,'Cara','Poland'),('2025DDDD01',1,'Dan','China'),('2025EEEE01',1,'Eve','Poland')",
+    "INSERT INTO persons VALUES ('2025AAAA01',1,'Alice','Poland'),('2025AAAA01',2,'Old Alice','China'),('2025BBBB01',1,'Bob','Poland'),('2025CCCC01',1,'Cara','Poland'),('2025DDDD01',1,'Dan','China'),('2025EEEE01',1,'Eve','Poland'),('2025FFFF01',1,'Fred','Poland'),('2025GGGG01',1,'Gina','Poland')",
     `INSERT INTO competitions VALUES
        ('Warsaw2025','Warsaw Open 2025','Poland','Warsaw','[Cube Hall](https://example.test/hall)','2025-01-10','2025-01-10',NULL),
        ('Warsaw2026','Warsaw Open 2026','Poland','Warsaw','[Cube Hall](https://example.test/hall)','2026-02-10','2026-02-10',NULL),
@@ -66,6 +68,7 @@ before(async () => {
        ('Gdansk2026','Gdansk Open 2026','Poland','Gdansk','Port Hall','2026-05-10','2026-05-10',NULL),
        ('Poznan2026','Poznan Open 2026','Poland','Poznan','Fair Hall','2026-06-10','2026-06-10',NULL),
        ('Lodz2026','Lodz Open 2026','Poland','Lodz','City Hall','2026-07-10','2026-07-10',NULL),
+       ('Linked2026','Linked Open 2026','Poland','Radom','Arena','2026-07-20','2026-07-20',NULL),
        ('EuroFmc2026','European FMC 2026','XE','Multiple Cities','Many Venues','2026-08-10','2026-08-10',NULL)`,
     // Upcoming and cancelled competitions Cara is assigned to: neither has been delegated.
     `INSERT INTO competitions VALUES
@@ -98,10 +101,13 @@ before(async () => {
       single_record = "",
       average_record = "",
       country = "Poland",
+      round_id = 1,
+      // Only linked rounds have a place of their own over all of them, so elsewhere it is wrong.
+      global_pos = 99,
     } = options;
     const resultId = ++id;
     const successes = values.filter((value) => value > 0);
-    await pool.query("INSERT INTO results VALUES (?,?,?,?,?,?,?,?,?,?,?)", [
+    await pool.query("INSERT INTO results VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'a',?)", [
       resultId,
       person,
       country,
@@ -113,6 +119,8 @@ before(async () => {
       average,
       single_record,
       average_record,
+      round_id,
+      global_pos,
     ]);
     for (let i = 0; i < values.length; i++)
       await pool.query("INSERT INTO result_attempts VALUES (?,?,?)", [
@@ -179,7 +187,14 @@ before(async () => {
     average: 800,
   });
 
-  await buildStatisticsEntries(pool);
+  // Fred wins one linked final in its first round and skips the second. In the other he is
+  // second overall, though he won its second round.
+  await add("2025FFFF01", "Linked2026", "333", { round: "1", pos: 1, round_id: 2, global_pos: 1 });
+  await add("2025GGGG01", "Linked2026", "333", { pos: 1, round_id: 3, global_pos: 2 });
+  await add("2025FFFF01", "Linked2026", "222", { round: "1", pos: 2, round_id: 4, global_pos: 2 });
+  await add("2025FFFF01", "Linked2026", "222", { pos: 1, round_id: 5, global_pos: 2 });
+
+  await buildStatisticsTables(pool);
 });
 
 after(async () => {
@@ -268,6 +283,11 @@ integration("totals count attendance, solves, medals and records", async () => {
     national_records: 1,
     longest_personal_record_streak: 1,
   });
+});
+
+integration("a linked final gives one medal, for the place over both rounds", async () => {
+  const { totals } = await getPersonProfile(pool, "2025FFFF01");
+  assert.deepEqual([totals.gold, totals.silver, totals.bronze], [1, 1, 0]);
 });
 
 integration(

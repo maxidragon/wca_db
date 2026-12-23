@@ -70,9 +70,8 @@ export interface StatisticsFilters {
 }
 
 // The derived tables are built by the import, so a database imported before one existed
-// lacks it, and whatever reads it would fail with a bare SQL error instead. Both come from
-// compute_statistics_entries.sh, which the 503 names. The person page reads only the
-// entries; the statistics read both.
+// lacks it, and whatever reads it would fail with a bare SQL error instead. They all come
+// from compute_statistics_entries.sh, which the 503 names.
 async function tablesReady(pool: Pool, tables: string[]): Promise<boolean> {
   try {
     const [[row]] = await pool.query<RowDataPacket[]>(
@@ -83,14 +82,17 @@ async function tablesReady(pool: Pool, tables: string[]): Promise<boolean> {
     return false;
   }
 }
-export function statisticsEntriesReady(pool: Pool): Promise<boolean> {
-  return tablesReady(pool, ["statistics_entries"]);
+export function statisticsPlacesReady(pool: Pool): Promise<boolean> {
+  return tablesReady(pool, ["statistics_places"]);
+}
+export function personTablesReady(pool: Pool): Promise<boolean> {
+  return tablesReady(pool, ["statistics_entries", "statistics_places"]);
 }
 export function statisticsTablesReady(pool: Pool): Promise<boolean> {
   return tablesReady(pool, [
     "statistics_entries",
     "statistics_event_bests",
-    "statistics_placings",
+    "statistics_places",
   ]);
 }
 
@@ -241,7 +243,8 @@ const resultColumn: Column = {
 };
 const countColumn: Column = { key: "count", label: "Count" };
 const dateColumn: Column = { key: "date", label: "Date", format: "date" };
-const finalCondition = "r.round_type_id IN ('c','f') AND r.best>0";
+const finalCondition = (alias = "r") =>
+  `${alias}.round_type_id IN ('c','f') AND ${alias}.best>0`;
 const personJoin = (alias: string) =>
   `JOIN persons p ON p.wca_id=${alias}.person_id AND p.sub_id=1`;
 const currentJoins = `${personJoin("r")} JOIN countries pc ON pc.id=p.country_id`;
@@ -487,9 +490,9 @@ export function buildStatisticsQuery(
       break;
     }
     case "medal-collection": {
-      // statistics_placings holds only the results placed first to fourth, with the columns
-      // read here (statistics_placings.sql), so this reads a seventh of the export.
-      const medals = `SELECT r.person_id, SUM(r.pos=1) AS gold, SUM(r.pos=2) AS silver, SUM(r.pos=3) AS bronze, COUNT(*) AS count FROM statistics_placings r ${rowJoins()} WHERE ${rowConditions({ extras: [finalCondition, "r.pos<=3"] })} GROUP BY r.person_id`;
+      // statistics_places holds only the results placed first to fourth, with linked rounds
+      // as the one round they are ranked as (statistics_places.sql).
+      const medals = `SELECT r.person_id, SUM(r.pos=1) AS gold, SUM(r.pos=2) AS silver, SUM(r.pos=3) AS bronze, COUNT(*) AS count FROM statistics_places r ${rowJoins()} WHERE ${rowConditions({ extras: [finalCondition(), "r.pos<=3"] })} GROUP BY r.person_id`;
       sql = withPersonNames(medals);
       columns = [
         personColumn,
@@ -504,8 +507,8 @@ export function buildStatisticsQuery(
       break;
     }
     case "most-pos": {
-      // Places 2 to 4, all in statistics_placings; see medal-collection.
-      const places = `SELECT r.person_id, COUNT(*) AS count FROM statistics_placings r ${rowJoins()} WHERE ${rowConditions({ extras: [`r.pos=${f.pos}`, ...(f.include_dnf ? [] : ["r.best>0"])] })} GROUP BY r.person_id`;
+      // Places 2 to 4, all in statistics_places; see medal-collection.
+      const places = `SELECT r.person_id, COUNT(*) AS count FROM statistics_places r ${rowJoins()} WHERE ${rowConditions({ extras: [`r.pos=${f.pos}`, ...(f.include_dnf ? [] : ["r.best>0"])] })} GROUP BY r.person_id`;
       sql = withPersonNames(places);
       break;
     }
@@ -559,20 +562,21 @@ export function buildStatisticsQuery(
         f.statistic === "record-missers" ? f.type : preferredType(f.events[0]);
       const value = resultType === "single" ? "best" : "average";
       // statistics_event_bests holds each competitor's best per event and nationality at the
-      // time, with the disqualifying finishes already flagged (statistics_event_bests.sql),
-      // so both sides read one index range of the event rather than all its results.
+      // time, with the records flagged, and statistics_places the finishes, so both sides
+      // read one index range of the event rather than all its results.
       const disqualifying =
         f.statistic === "record-missers"
-          ? `x.${resultType}_record=1`
-          : f.statistic === "uncrowned-kings"
-            ? "x.won_final=1"
-            : "x.podium_final=1";
+          ? { table: "statistics_event_bests", condition: `x.${resultType}_record=1` }
+          : {
+              table: "statistics_places",
+              condition: `${finalCondition("x")} AND x.pos<=${f.statistic === "uncrowned-kings" ? 1 : 3}`,
+            };
       const where = rowConditions({ extras: [`r.${value}>0`], year: false });
       // Collect the competitors to exclude in one pass over the event. As a correlated
       // NOT EXISTS this ran once per candidate instead.
       params.push(f.events[0]);
       const disqualifiedRegion = world ? "" : ` AND ${regionCondition("xc")}`;
-      const disqualified = `SELECT x.person_id FROM statistics_event_bests x${world ? "" : " JOIN countries xc ON xc.id=x.country_id"} WHERE x.event_id=? AND ${disqualifying}${disqualifiedRegion}`;
+      const disqualified = `SELECT x.person_id FROM ${disqualifying.table} x${world ? "" : " JOIN countries xc ON xc.id=x.country_id"} WHERE x.event_id=? AND ${disqualifying.condition}${disqualifiedRegion}`;
       const bests = `SELECT r.person_id, MAX(r.event_id) AS event_id, MIN(r.${value}) AS value FROM statistics_event_bests r ${rowJoins()} WHERE ${where} AND r.person_id NOT IN (${disqualified}) GROUP BY r.person_id`;
       sql = withPersonNames(bests);
       columns = [personColumn, countryColumn, resultColumn];
@@ -691,9 +695,9 @@ export function buildStatisticsQuery(
           ? "r.best"
           : "r.average";
       const where = rowConditions({
-        extras: [finalCondition, "r.pos<=3", ...(fm ? [] : [`${value}>0`])],
+        extras: [finalCondition(), "r.pos<=3", ...(fm ? [] : [`${value}>0`])],
       });
-      sql = `WITH podium AS (SELECT r.competition_id,c.name AS competition_name,c.start_date AS date,r.person_id,p.name AS person_name,r.event_id,r.pos,${value} AS value${fm ? ", COALESCE(a.moves,r.best) AS moves, COALESCE(a.solves,1) AS solves" : ""} FROM results r ${rowJoins({ person: true, competition: true })} ${fm ? "LEFT JOIN (SELECT a.result_id,SUM(CASE WHEN a.value>0 THEN a.value ELSE 0 END) AS moves,SUM(a.value>0) AS solves FROM result_attempts a JOIN results fm ON fm.id=a.result_id WHERE fm.event_id='333fm' AND fm.round_type_id IN ('c','f') AND fm.pos<=3 GROUP BY a.result_id HAVING solves>0) a ON a.result_id=r.id" : ""} WHERE ${where}) SELECT competition_id,MAX(competition_name) AS competition_name,MAX(date) AS date,MAX(event_id) AS event_id, ${fm ? "CASE WHEN COUNT(*)>3 THEN SUM(DISTINCT value)/3 ELSE SUM(moves)*100/SUM(solves) END" : "CASE WHEN COUNT(*)>3 THEN SUM(DISTINCT value) ELSE SUM(value) END"} AS score, ${multi ? "SUM(99-FLOOR(value/10000000))" : fm ? "CASE WHEN COUNT(*)>3 THEN SUM(DISTINCT value) ELSE SUM(moves)*300/SUM(solves) END" : "CASE WHEN COUNT(*)>3 THEN SUM(DISTINCT value) ELSE SUM(value) END"} AS value,JSON_ARRAYAGG(JSON_OBJECT('person_id',person_id,'person_name',person_name,'pos',pos,'value',value)) AS podium FROM podium GROUP BY competition_id HAVING COUNT(*)>=3 AND COUNT(DISTINCT pos)<=3`;
+      sql = `WITH podium AS (SELECT r.competition_id,c.name AS competition_name,c.start_date AS date,r.person_id,p.name AS person_name,r.event_id,r.pos,${value} AS value${fm ? ", COALESCE(a.moves,r.best) AS moves, COALESCE(a.solves,1) AS solves" : ""} FROM statistics_places r ${rowJoins({ person: true, competition: true })} ${fm ? "LEFT JOIN (SELECT a.result_id,SUM(CASE WHEN a.value>0 THEN a.value ELSE 0 END) AS moves,SUM(a.value>0) AS solves FROM result_attempts a JOIN statistics_places fm ON fm.id=a.result_id WHERE fm.event_id='333fm' AND fm.round_type_id IN ('c','f') AND fm.pos<=3 GROUP BY a.result_id HAVING solves>0) a ON a.result_id=r.id" : ""} WHERE ${where}) SELECT competition_id,MAX(competition_name) AS competition_name,MAX(date) AS date,MAX(event_id) AS event_id, ${fm ? "CASE WHEN COUNT(*)>3 THEN SUM(DISTINCT value)/3 ELSE SUM(moves)*100/SUM(solves) END" : "CASE WHEN COUNT(*)>3 THEN SUM(DISTINCT value) ELSE SUM(value) END"} AS score, ${multi ? "SUM(99-FLOOR(value/10000000))" : fm ? "CASE WHEN COUNT(*)>3 THEN SUM(DISTINCT value) ELSE SUM(moves)*300/SUM(solves) END" : "CASE WHEN COUNT(*)>3 THEN SUM(DISTINCT value) ELSE SUM(value) END"} AS value,JSON_ARRAYAGG(JSON_OBJECT('person_id',person_id,'person_name',person_name,'pos',pos,'value',value)) AS podium FROM podium GROUP BY competition_id HAVING COUNT(*)>=3 AND COUNT(DISTINCT pos)<=3`;
       columns = [
         competitionColumn,
         dateColumn,

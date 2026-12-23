@@ -129,7 +129,8 @@ export interface PodiumTogether {
 
 /**
  * Final-round podiums both competitors stood on together, counting only successful
- * results, as the person page does for its medal counts.
+ * results, as the person page does for its medal counts. A linked final is one podium,
+ * over all its rounds (statistics_places.sql).
  */
 export async function podiumsTogether(
   pool: Pool,
@@ -142,8 +143,8 @@ export async function podiumsTogether(
     `SELECT r1.competition_id, c.name AS competition_name,
             DATE_FORMAT(c.start_date, '%Y-%m-%d') AS start_date,
             r1.event_id, e.name AS event_name, r1.pos AS pos1, r2.pos AS pos2
-     FROM results r1
-     JOIN results r2 ON r2.competition_id = r1.competition_id
+     FROM statistics_places r1
+     JOIN statistics_places r2 ON r2.competition_id = r1.competition_id
        AND r2.event_id = r1.event_id AND r2.round_type_id = r1.round_type_id
      JOIN competitions c ON c.id = r1.competition_id
      JOIN events e ON e.id = r1.event_id

@@ -232,7 +232,7 @@ EOF
 step "Computing statistics entries"
 db "$NEW_DB_NAME" < "$SCRIPT_DIR/statistics_entries.sql"
 db "$NEW_DB_NAME" < "$SCRIPT_DIR/statistics_event_bests.sql"
-db "$NEW_DB_NAME" < "$SCRIPT_DIR/statistics_placings.sql"
+db "$NEW_DB_NAME" < "$SCRIPT_DIR/statistics_places.sql"
 
 # Same for the derived tables the relations and best ever ranks pages and the wrapped endpoint
 # read. Built after the swap they would be missing from the live database until done, about

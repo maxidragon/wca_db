@@ -48,7 +48,7 @@ Derived data the features depend on:
 | --- | --- | --- | --- |
 | `statistics_entries` | the import, or `compute_statistics_entries.sh [--if-missing] [database]` | Statistics, Person | 503 naming the script |
 | `statistics_event_bests` | the import, or `compute_statistics_entries.sh [--if-missing] [database]` (the same script) | Statistics: uncrowned kings, podium missers, record missers | 503 naming the script |
-| `statistics_placings` | the import, or `compute_statistics_entries.sh [--if-missing] [database]` (the same script) | Statistics: medal collection, most podium places | 503 naming the script |
+| `statistics_places` | the import, or `compute_statistics_entries.sh [--if-missing] [database]` (the same script) | Statistics: medal collection, most podium places, best podiums, uncrowned kings, podium missers; Person; Competitions Together | 503 naming the script |
 | `rank_indexes.sql` | the import; deploy reruns it (idempotent) | Nemeses, What Place Would I Be | slow queries |
 | `qualification_indexes.sql` | the import; deploy reruns it | Qualifications | 503 naming the file |
 | `linkings` | the import, or `compute_linkings.sh [--if-missing] [database]`; deploy runs `--if-missing` | Relations | 503 |
