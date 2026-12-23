@@ -25,6 +25,7 @@ const NAV_ENTRIES: (NavItem | NavGroup)[] = [
       { label: "Relations", to: "/relations" },
       { label: "Competitions Together", to: "/competitions-together" },
       { label: "Best Ever Ranks", to: "/best-ever-ranks" },
+      { label: "What Place Would I Be", to: "/what-place" },
     ],
   },
   {

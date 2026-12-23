@@ -10,6 +10,7 @@ import { createAchievementsService, searchCompetitions } from "./achievements";
 import { bestEverRanksReady, getBestEverRanks } from "./best_ever_ranks";
 import { getPersonProfile, getPersonResults } from "./person";
 import { getNemeses, NEMESIS_REGIONS, type NemesisRegion } from "./nemeses";
+import { getWhatPlace, RESULT_TYPES, type ResultType } from "./what_place";
 import {
   exportUserQuery,
   getSchema,
@@ -352,6 +353,43 @@ app.get("/api/nemeses", ensureAuthenticated, async (req: Request, res: Response)
     }
     console.error("Nemeses query failed", err);
     res.status(500).json({ error: "Could not load the nemeses" });
+  }
+});
+
+app.get("/api/what-place", ensureAuthenticated, async (req: Request, res: Response) => {
+  const event_id = ((req.query.event_id as string) || "").trim();
+  const type = (req.query.type as string) || "single";
+  const result = (req.query.result as string) || "";
+  const wca_id = ((req.query.wca_id as string) || "").trim().toUpperCase();
+
+  if (!/^[a-z0-9]{1,10}$/.test(event_id)) {
+    return res.status(400).json({ error: "A valid event_id is required" });
+  }
+  if (!RESULT_TYPES.includes(type as ResultType)) {
+    return res.status(400).json({ error: "type must be single or average" });
+  }
+  // A WCA attempt result: centiseconds, moves or an encoded multi-blind result.
+  if (!/^[1-9]\d{0,9}$/.test(result)) {
+    return res.status(400).json({ error: "result must be a positive integer" });
+  }
+  if (wca_id && !WCA_ID_RE.test(wca_id)) {
+    return res.status(400).json({ error: "Invalid WCA ID format (expected e.g. 2009ZEMD01)" });
+  }
+
+  try {
+    const answer = await getWhatPlace(pool, event_id, type as ResultType, Number(result), wca_id || null);
+    if ("missing" in answer) {
+      return res.status(404).json({
+        error: answer.missing === "person" ? "WCA ID not found" : `Nobody is ranked in this event's ${type}`,
+      });
+    }
+    res.json(answer);
+  } catch (err: unknown) {
+    if (isQueryTimeout(err)) {
+      return res.status(408).json({ error: "The place took too long to compute. Please try again later." });
+    }
+    console.error("What place query failed", err);
+    res.status(500).json({ error: "Could not work out the place" });
   }
 });
 

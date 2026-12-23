@@ -10,11 +10,12 @@ Medals count official finals whose single was successful, so a final nobody solv
 
 ## Layout
 
-The counts sit above five tabs, the open one kept in the URL as `tab=…` and left out for the first:
+The counts sit above six tabs, the open one kept in the URL as `tab=…` and left out for the first:
 
 - **Overview**: personal bests, then the competitors met most, competitions per year, the most visited venues and cities, and the countries competed in.
 - **Results** (`tab=results`): every result, grouped by event (the default) or by competition (`by=competition`), optionally narrowed to one event (`event=333`). Each row shows the round, place, single, average and every attempt. A single or average is bold when it was a personal record when set: it beat every earlier one, an earlier round of the same competition included, and a competitor's first valid result counts. Official record markers appear beside the result. The list is loaded the first time the tab opens, not with the profile.
 - **Competitions**, **Delegated** and **Organized** (`tab=competitions`, `tab=delegated`, `tab=organized`): the three competition lists, each with its count.
+- **What if** (`tab=what-if`): the place a result would give the competitor, the same form as [What Place Would I Be](what-place.md).
 
 ## Competition lists
 

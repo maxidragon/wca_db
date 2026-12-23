@@ -9,6 +9,7 @@ import BestEverRanksPage from "./pages/BestEverRanksPage/BestEverRanksPage";
 import StatisticsPage from "./pages/StatisticsPage/StatisticsPage";
 import PersonPage from "./pages/PersonPage/PersonPage";
 import NemesesPage from "./pages/NemesesPage/NemesesPage";
+import WhatPlacePage from "./pages/WhatPlacePage/WhatPlacePage";
 import QualificationsPage from "./pages/QualificationsPage/QualificationsPage";
 import UpcomingCompetitionsPage from "./pages/UpcomingCompetitionsPage/UpcomingCompetitionsPage";
 import Navbar, { type NavbarUserInfo } from "./components/Navbar/Navbar";
@@ -184,6 +185,11 @@ function App() {
           <Route path="/nemeses" element={(
             <ProtectedPage token={token} onLogin={handleWcaLogin}>
               <NemesesPage />
+            </ProtectedPage>
+          )} />
+          <Route path="/what-place" element={(
+            <ProtectedPage token={token} onLogin={handleWcaLogin}>
+              <WhatPlacePage />
             </ProtectedPage>
           )} />
           <Route path="/qualifications" element={(

@@ -9,6 +9,7 @@ Notes for working on this repository. The user-facing overview is in [README.md]
 - [docs/relations.md](docs/relations.md)
 - [docs/competitions-together.md](docs/competitions-together.md)
 - [docs/best-ever-ranks.md](docs/best-ever-ranks.md)
+- [docs/what-place.md](docs/what-place.md)
 - [docs/achievements.md](docs/achievements.md)
 - [docs/qualifications.md](docs/qualifications.md)
 - [docs/upcoming-competitions.md](docs/upcoming-competitions.md)
@@ -17,7 +18,7 @@ Read the relevant doc before changing a feature, and update it in the same chang
 
 ## Layout
 
-- `backend/`: Express + TypeScript on MariaDB. `src/index.ts` holds the routes; each feature has its own module (`query_tool.ts`, `statistics.ts`, `person.ts`, `nemeses.ts`, `qualifications.ts`, `relations.ts`, `achievements.ts`, `best_ever_ranks.ts`, `upcoming_competitions.ts`). Tests are in `backend/test/*.test.cjs` and run against the compiled `dist/`.
+- `backend/`: Express + TypeScript on MariaDB. `src/index.ts` holds the routes; each feature has its own module (`query_tool.ts`, `statistics.ts`, `person.ts`, `nemeses.ts`, `qualifications.ts`, `relations.ts`, `achievements.ts`, `best_ever_ranks.ts`, `what_place.ts`, `upcoming_competitions.ts`). Tests are in `backend/test/*.test.cjs` and run against the compiled `dist/`.
 - `frontend/`: React + Vite + Tailwind, with one directory per page in `src/pages/`. `frontend/README.md` is the unmodified Vite template.
 - `backend/*.sh` and `backend/*.sql`: import and derived-table scripts, and `create_query_user.sh` / `query_user.sql` for the Query Tool's user. See below.
 
@@ -47,7 +48,7 @@ Derived data the features depend on:
 | `statistics_entries` | the import, or `compute_statistics_entries.sh [--if-missing] [database]` | Statistics, Person | 503 naming the script |
 | `statistics_event_bests` | the import, or `compute_statistics_entries.sh [--if-missing] [database]` (the same script) | Statistics: uncrowned kings, podium missers, record missers | 503 naming the script |
 | `statistics_placings` | the import, or `compute_statistics_entries.sh [--if-missing] [database]` (the same script) | Statistics: medal collection, most podium places | 503 naming the script |
-| `rank_indexes.sql` | the import; deploy reruns it (idempotent) | Nemeses | slow queries |
+| `rank_indexes.sql` | the import; deploy reruns it (idempotent) | Nemeses, What Place Would I Be | slow queries |
 | `qualification_indexes.sql` | the import; deploy reruns it | Qualifications | 503 naming the file |
 | `linkings` | the import, or `compute_linkings.sh [--if-missing] [database]`; deploy runs `--if-missing` | Relations | 503 |
 | `best_ever_ranks` | the import (needs `npm run build` first), or `compute_best_ever_ranks.sh [--if-missing] [database]`; deploy runs `--if-missing` | Best Ever Ranks | 503 |
