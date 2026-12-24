@@ -16,6 +16,7 @@ import {
 } from "./wrapped/data";
 import { wrappedCodeVersion } from "./wrapped/code_version";
 import { createWrappedBuilder } from "./wrapped/document";
+import { loadNationalPodiums } from "./wrapped/nationals";
 import { WRAPPED_YEARS } from "./wrapped/years";
 
 /**
@@ -105,6 +106,12 @@ async function writeYear(
     eventIndex,
     inYear
   );
+  const nationalPodiums = await loadNationalPodiums(
+    connection,
+    competitions,
+    personIndex,
+    eventIndex
+  );
   log(`${year}: read everybody's career`);
 
   const withResults = new Map(
@@ -115,7 +122,7 @@ async function writeYear(
     organized: await loadStaff(connection, "organized", withResults, personIndex),
   };
   const builder = createWrappedBuilder(
-    { year, countries, people, events, competitions, results, careers },
+    { year, countries, people, events, competitions, results, careers, nationalPodiums },
     staff
   );
   const scrambles = await loadScrambles(connection, builder.scramblesNeeded);

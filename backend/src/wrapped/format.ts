@@ -22,6 +22,9 @@ export interface WrappedDocument {
   misses: Misses;
   ranks: Ranks;
   oddities: Oddities;
+  solves: SolveCounts;
+  /** Null in a year without a podium at a national championship. */
+  nationals: Nationals | null;
   season: Season;
   delegated: Staffed | null;
   organized: Staffed | null;
@@ -39,6 +42,8 @@ export interface Stop {
   lon: number | null;
   new_place: boolean;
   new_country: boolean;
+  /** Everybody with a result there, the person included. */
+  competitors: number;
   /** Personal records set there. */
   records: number;
   /** The best place in a final, over both rounds when the final is linked to another round. */
@@ -219,6 +224,46 @@ export interface Ranks {
     value: number;
     name: string;
   }[];
+  /** The person's own national, continental and world records, by competition. */
+  own_records: OwnRecord[];
+}
+
+export interface OwnRecord {
+  competition: number;
+  event: string;
+  type: "single" | "average";
+  value: number;
+  /** "NR", "WR", or the mark of the continent: "AfR", "AsR", "ER", "NAR", "OcR" or "SAR". */
+  mark: string;
+}
+
+/** Counts of solves against those of others. */
+export interface SolveCounts {
+  /** The competition with the person's most solves, the first one when several had as many. */
+  busiest: { competition: number; solves: number } | null;
+  /**
+   * Competitions where nobody did more solves, most solves first. `sharing` others did as many;
+   * with more than two of them it is left out.
+   */
+  most_at: { competition: number; solves: number; sharing: number }[];
+  /**
+   * The place among everybody of the country who competed in the year, by solves. Null after the
+   * tenth place, in the lower half, or with fewer than five people. `top` has up to five people,
+   * the person only when among them.
+   */
+  country: {
+    place: number;
+    of: number;
+    top: { id: string; name: string; solves: number }[];
+  } | null;
+}
+
+/** Podiums at championships of the person's country, among its citizens only. */
+export interface Nationals {
+  /** In date order, the best place first within a competition. */
+  podiums: { competition: number; event: string; place: number }[];
+  /** Podiums at nationals of earlier years. */
+  earlier: number;
 }
 
 export interface Rank {

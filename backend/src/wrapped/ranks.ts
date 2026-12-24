@@ -1,6 +1,7 @@
-/** World and country ranks by the end of last year and now, and the fastest of each week. */
+/** World and country ranks by the end of last year and now, the fastest of each week, and records. */
 import { WrappedInput } from "./input";
-import { Rank, Ranks } from "./format";
+import { RegionalRecord } from "./data";
+import { OwnRecord, Rank, Ranks } from "./format";
 import { countSmaller, weekNumber } from "./stats";
 
 type ResultType = "single" | "average";
@@ -86,10 +87,18 @@ export function createRanks(input: WrappedInput) {
     return found;
   }
 
-  const recordsAt = new Map<number, typeof results.worldRecords>();
-  for (const record of results.worldRecords) {
+  const recordsAt = new Map<number, RegionalRecord[]>();
+  for (const record of results.regionalRecords) {
     const { competition } = results.rounds[results.round[record.row]];
     recordsAt.set(competition, [...(recordsAt.get(competition) ?? []), record]);
+  }
+
+  function describeRecord({ row, type }: RegionalRecord) {
+    return {
+      event: events[results.rounds[results.round[row]].event],
+      type,
+      value: type === "single" ? results.best[row] : results.average[row],
+    };
   }
 
   /** `eventOrder` lists the person's events of the year, `visited` their competitions. */
@@ -111,13 +120,20 @@ export function createRanks(input: WrappedInput) {
           : null,
       world_records: visited.flatMap((competition, index) =>
         (recordsAt.get(competition) ?? [])
-          .filter(({ row }) => results.person[row] !== person)
-          .map(({ row, type }) => ({
+          .filter(({ row, mark }) => mark === "WR" && results.person[row] !== person)
+          .map((record) => ({
             competition: index,
-            event: events[results.rounds[results.round[row]].event],
-            type,
-            value: type === "single" ? results.best[row] : results.average[row],
-            name: people[results.person[row]].name,
+            ...describeRecord(record),
+            name: people[results.person[record.row]].name,
+          }))
+      ),
+      own_records: visited.flatMap((competition, index) =>
+        (recordsAt.get(competition) ?? [])
+          .filter(({ row }) => results.person[row] === person)
+          .map((record): OwnRecord => ({
+            competition: index,
+            ...describeRecord(record),
+            mark: record.mark,
           }))
       ),
     };

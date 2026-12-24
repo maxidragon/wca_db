@@ -101,6 +101,25 @@ const ROUNDS = [
   ["Third2026", "333", 2, "f", "a", { ...FINAL, "2025ADAA01": five(880) }],
 ];
 
+// Single and average record of a result, as the export marks them.
+const MARKS = {
+  "Second2026 1 2025BENB01": ["WR"],
+  "First2026 2 2025ADAA01": [undefined, "NR"],
+  "Second2026 2 2025ADAA01": ["ER"],
+};
+
+const CHAMPIONSHIPS = [
+  [1, "Old2025", "PL"],
+  [2, "Dual2026", "PL"],
+  [3, "Third2026", "PL"],
+  // Not of a country, so not nationals.
+  [4, "First2026", "_Europe"],
+];
+
+// Kim competed for Germany back then, and for Poland now.
+const countryOf = (person) =>
+  person === "2024KIMK01" ? "Germany" : PEOPLE.find(([id]) => id === person)[2];
+
 function averageOf(attempts, format) {
   const sorted = attempts.map((value) => (value > 0 ? value : Infinity)).sort((a, b) => a - b);
   const counting = format === "a" ? sorted.slice(1, 4) : sorted;
@@ -116,12 +135,12 @@ async function insertRound(id, [competition, event, number, type, format, attemp
     .sort((a, b) => a.average - b.average);
   for (const [index, { person, attempts, average }] of entries.entries()) {
     const best = Math.min(...attempts.filter((value) => value > 0));
-    const record = competition === "Second2026" && number === 1 && person === "2025BENB01";
+    const [singleMark = null, averageMark = null] = MARKS[`${competition} ${number} ${person}`] ?? [];
     const [{ insertId }] = await admin.query(
-      `INSERT INTO results (person_id, competition_id, event_id, round_id, round_type_id, format_id,
+      `INSERT INTO results (person_id, country_id, competition_id, event_id, round_id, round_type_id, format_id,
                             pos, global_pos, best, average, regional_single_record, regional_average_record)
        VALUES (?)`,
-      [[person, competition, event, id, type, format, index + 1, linked?.places[person] ?? index + 1, best, average, record ? "WR" : null, null]],
+      [[person, countryOf(person), competition, event, id, type, format, index + 1, linked?.places[person] ?? index + 1, best, average, singleMark, averageMark]],
     );
     await admin.query("INSERT INTO result_attempts VALUES ?", [
       attempts.map((value, attempt) => [insertId, attempt + 1, value]),
@@ -151,12 +170,14 @@ before(async () => {
     "CREATE TABLE competition_events (competition_id VARCHAR(32), event_id VARCHAR(6))",
     "INSERT INTO competition_events VALUES ('First2026','333'),('Cities2026','333fm')",
     "CREATE TABLE rounds (id INT PRIMARY KEY, number INT, linked_round_id INT)",
-    `CREATE TABLE results (id INT AUTO_INCREMENT PRIMARY KEY, person_id VARCHAR(10),
+    `CREATE TABLE results (id INT AUTO_INCREMENT PRIMARY KEY, person_id VARCHAR(10), country_id VARCHAR(50),
        competition_id VARCHAR(32), event_id VARCHAR(6), round_id INT, round_type_id CHAR(1),
        format_id CHAR(1), pos INT, global_pos INT, best INT, average INT,
        regional_single_record CHAR(3), regional_average_record CHAR(3))`,
     "CREATE TABLE result_attempts (result_id INT, attempt_number INT, value INT, PRIMARY KEY (result_id, attempt_number))",
     "CREATE TABLE scrambles (round_id INT, group_id VARCHAR(3), is_extra INT, scramble_num INT, scramble TEXT)",
+    `CREATE TABLE championships (id INT PRIMARY KEY, competition_id VARCHAR(32),
+       championship_type VARCHAR(50))`,
     "CREATE TABLE users (id INT PRIMARY KEY, wca_id VARCHAR(10))",
     "INSERT INTO users VALUES (1,'2010FAYF01'),(2,'2025BENB01'),(3,NULL),(4,'2025ADAA01'),(5,'2012LEOL01')",
     "CREATE TABLE competition_delegates (competition_id VARCHAR(32), delegate_id INT)",
@@ -176,6 +197,7 @@ before(async () => {
       id, id, city, country, date, date, lat * 1e6, lon * 1e6,
     ]),
   ]);
+  await admin.query("INSERT INTO championships VALUES ?", [CHAMPIONSHIPS]);
   for (const [index, round] of ROUNDS.entries()) await insertRound(index + 1, round);
   builder = mysql.createConnection({ socketPath: socket, user: "root", database, dateStrings: true });
   pool = mysqlPromise.createPool({ socketPath: socket, user: "root", database });
@@ -312,6 +334,10 @@ test("a competitor's year is put together from the export", { skip: !socket }, a
   assert.deepEqual(ada.ranks.world_records, [
     { competition: 1, event: "333", type: "single", value: 900, name: "Ben" },
   ]);
+  assert.deepEqual(ada.ranks.own_records, [
+    { competition: 0, event: "333", type: "average", value: 1000, mark: "NR" },
+    { competition: 1, event: "333", type: "single", value: 800, mark: "ER" },
+  ]);
   assert.deepEqual(ada.season.longest_break, { weeks: 12, after: 2, before: 3 });
   assert.equal(ada.oddities.repeated.value, 1000);
   assert.equal(ada.oddities.repeated.count, 10);
@@ -349,6 +375,55 @@ test("a linked final is placed over both of its rounds", { skip: !socket }, asyn
   assert.deepEqual(await outcome("2026JONJ01"), [2, 1, 0, null], "won the second round only");
   assert.deepEqual(await outcome("2026IVYI01"), [3, 1, 1, null]);
   assert.deepEqual(await outcome("2026HALH01"), [4, 1, 1, null]);
+});
+
+test("everybody at a competition is counted once, whatever rounds they did", { skip: !socket }, async () => {
+  const { competitions } = await documentOf("2026JONJ01");
+  assert.deepEqual(
+    competitions.map(({ id, competitors }) => [id, competitors]),
+    [["Cities2026", 5], ["Dual2026", 4]],
+  );
+});
+
+test("solves are counted against those of everybody else", { skip: !socket }, async () => {
+  const { solves } = await documentOf("2025ADAA01");
+  assert.deepEqual(solves.busiest, { competition: 0, solves: 10 });
+  // Everybody did all rounds at First2026 and Third2026. The DNS cost Ada the lead at Second2026.
+  assert.deepEqual(solves.most_at, []);
+  assert.equal(solves.country.place, 1);
+  assert.equal(solves.country.of, 7);
+  assert.deepEqual(solves.country.top[0], { id: "2025ADAA01", name: "Ada", solves: 32 });
+  assert.equal(solves.country.top.length, 5);
+
+  const eve = await documentOf("2026EVEE01");
+  assert.deepEqual([eve.solves.country.place, eve.solves.country.top[1].solves], [2, 30]);
+  const dee = await documentOf("2026DEED01");
+  assert.equal(dee.solves.country, null, "last of seven");
+  assert.deepEqual(dee.solves.busiest, { competition: 1, solves: 5 });
+  const ben = await documentOf("2025BENB01");
+  assert.equal(ben.solves.country, null, "two people from Germany");
+  const jon = await documentOf("2026JONJ01");
+  assert.deepEqual(jon.solves.most_at, [{ competition: 1, solves: 10, sharing: 2 }]);
+});
+
+test("a national podium is one among citizens, over linked rounds too", { skip: !socket }, async () => {
+  const nationalsOf = async (person) => (await documentOf(person)).nationals;
+  assert.deepEqual(await nationalsOf("2025ADAA01"), {
+    podiums: [{ competition: 3, event: "333", place: 1 }],
+    earlier: 1,
+  });
+  // Ben, from Germany, finished ahead of both.
+  assert.deepEqual(await nationalsOf("2026CYDC01"), {
+    podiums: [{ competition: 2, event: "333", place: 2 }],
+    earlier: 0,
+  });
+  assert.deepEqual((await nationalsOf("2026EVEE01")).podiums[0].place, 3);
+  assert.equal(await nationalsOf("2025BENB01"), null);
+  // Dee skipped the second of the linked rounds.
+  assert.deepEqual((await nationalsOf("2026DEED01")).podiums, [
+    { competition: 1, event: "333", place: 1 },
+  ]);
+  assert.equal(await nationalsOf("2026HALH01"), null, "fourth over both rounds");
 });
 
 test("people met are counted without anybody met three times", { skip: !socket }, async () => {

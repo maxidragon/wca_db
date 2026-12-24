@@ -1,10 +1,13 @@
 /** Puts one person's year together from the loaded results. */
 import { StaffRole } from "../relations";
+import { Grouped } from "./data";
 import { indexByPerson, LoadedYear, WrappedInput } from "./input";
 import { Improvement, Records, Season, Staffed, Stop, WrappedDocument } from "./format";
+import { nationalsOf } from "./nationals";
 import { createMisses } from "./rounds";
-import { createPeople } from "./people";
+import { attendeesOf, createPeople } from "./people";
 import { createRanks } from "./ranks";
+import { createSolveCounts } from "./solve_counts";
 import {
   bestSolveOf,
   describeBestSolve,
@@ -44,8 +47,10 @@ export function createWrappedBuilder(
   const input = indexByPerson(loaded);
   const { people, competitions, results } = input;
   const missesOf = createMisses(input);
-  const peopleOf = createPeople(input);
+  const attendees = attendeesOf(input);
+  const peopleOf = createPeople(input, attendees);
   const ranksOf = createRanks(input);
+  const solveCountsOf = createSolveCounts(input);
   const delegatedOf = createStaffed(input, staff.delegated);
   const organizedOf = createStaffed(input, staff.organized);
 
@@ -85,7 +90,7 @@ export function createWrappedBuilder(
         },
         year: input.year,
         first_year: visited.length > 0 && earlier.length === 0,
-        competitions: stopsOf(input, year, visited, earlier, perCompetition),
+        competitions: stopsOf(input, year, { visited, earlier, records: perCompetition, attendees }),
         totals: totalsOf(input, year),
         events: eventTotalsOf(input, year),
         records,
@@ -94,6 +99,8 @@ export function createWrappedBuilder(
         misses: missesOf(year.rows, year.references),
         ranks: ranksOf(person, visited, year.rows, year.eventOrder),
         oddities: odditiesOf(input, year),
+        solves: solveCountsOf(person, visited),
+        nationals: nationalsOf(input.nationalPodiums.get(person) ?? [], visited, input.events),
         season: seasonOf(visited.map((index) => competitions[index])),
         delegated: delegatedOf(person),
         organized: organizedOf(person),
@@ -166,12 +173,18 @@ function recordsOf(
   };
 }
 
+interface StopContext {
+  visited: number[];
+  earlier: Int32Array;
+  /** Personal records at each of `visited`. */
+  records: number[];
+  attendees: Grouped;
+}
+
 function stopsOf(
   input: WrappedInput,
   year: PersonYear,
-  visited: number[],
-  earlier: Int32Array,
-  records: number[]
+  { visited, earlier, records, attendees }: StopContext
 ): Stop[] {
   const { competitions, results, events } = input;
   const places: Point[] = [];
@@ -212,6 +225,7 @@ function stopsOf(
       lon: point?.lon ?? null,
       new_place: isNewPlace,
       new_country: isNewCountry,
+      competitors: attendees.start[index + 1] - attendees.start[index],
       records: records[i],
       final: final && { event: events[final.event], place: final.place },
     };

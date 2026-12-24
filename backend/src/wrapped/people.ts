@@ -13,10 +13,9 @@ const SHOWN = 5;
  * Pairs are never stored: there are tens of millions of them. The counters below cover one
  * person at a time against everybody and are cleared through the list of people they met.
  */
-export function createPeople(input: WrappedInput) {
+export function createPeople(input: WrappedInput, attendees: Grouped) {
   const { results, people, careers, competitions } = input;
   const total = people.length;
-  const attendees = attendeesOf(input);
   const earlierVisitors = invert(careers.earlierCompetitions, competitions.length);
 
   const podiumsByRound = podiumsOf(input);
@@ -178,7 +177,7 @@ function podiumsOf(input: WrappedInput): Map<number, number[]> {
 }
 
 /** Everybody with a result at each competition of the year, once. */
-function attendeesOf({ results, competitions, people }: WrappedInput): Grouped {
+export function attendeesOf({ results, competitions, people }: WrappedInput): Grouped {
   const seenAt = new Int32Array(people.length).fill(-1);
   const keys: number[] = [];
   const items: number[] = [];

@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { createPeople } = require("../dist/wrapped/people");
+const { attendeesOf, createPeople } = require("../dist/wrapped/people");
 
 const EVENTS = ["333", "222", "444"];
 
@@ -39,7 +39,7 @@ function inputOf(orders) {
 function peopleOf(orders) {
   const input = inputOf(orders);
   const rows = input.results.person.flatMap((who, row) => (who === 0 ? [row] : []));
-  return createPeople(input)(0, [0, 1, 2], Int32Array.from(rows));
+  return createPeople(input, attendeesOf(input))(0, [0, 1, 2], Int32Array.from(rows));
 }
 
 test("five people at most, of those met most often and of those who are the hardest", () => {

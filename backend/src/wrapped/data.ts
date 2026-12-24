@@ -66,12 +66,15 @@ export interface YearResults {
   attemptStart: Int32Array;
   attempts: Int32Array;
   rounds: Round[];
-  worldRecords: WorldRecord[];
+  regionalRecords: RegionalRecord[];
 }
 
-export interface WorldRecord {
+/** A national, continental or world record. */
+export interface RegionalRecord {
   row: number;
   type: "single" | "average";
+  /** As in the export: "NR", "WR", or the continent's own, such as "ER". */
+  mark: string;
 }
 
 /** Each person's best results by event, 0 where there is none. */
@@ -270,7 +273,7 @@ export async function loadYearResults(
   const attemptStart = new IntList();
   const attempts = new IntList();
   const rounds: Round[] = [];
-  const worldRecords: WorldRecord[] = [];
+  const regionalRecords: RegionalRecord[] = [];
 
   for await (const rows of resultBatches(connection, competitions, firstOfYear)) {
     const known = rows.filter(
@@ -303,11 +306,9 @@ export async function loadYearResults(
         };
         rounds.push(current);
       }
-      if (row.regional_single_record === "WR") {
-        worldRecords.push({ row: person.length, type: "single" });
-      }
-      if (row.regional_average_record === "WR") {
-        worldRecords.push({ row: person.length, type: "average" });
+      const marks = { single: row.regional_single_record, average: row.regional_average_record };
+      for (const type of ["single", "average"] as const) {
+        if (marks[type]) regionalRecords.push({ row: person.length, type, mark: marks[type] });
       }
       person.push(personIndex.get(row.person_id)!);
       round.push(rounds.length - 1);
@@ -334,7 +335,7 @@ export async function loadYearResults(
     attemptStart: attemptStart.toArray(),
     attempts: attempts.toArray(),
     rounds,
-    worldRecords,
+    regionalRecords,
   };
 }
 

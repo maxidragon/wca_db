@@ -25,7 +25,7 @@ The app validates what it gets. Adding a field is safe; renaming or removing one
 
 `wrapped` has one row per person and year: `person_id`, `year` and the document in `data`. `compute_wrapped.sh` builds it, as part of every import, and on a deploy that finds it missing or built by other code. The table's comment holds the version of the code that built it: a hash of the compiled `wrapped/`, `compute_wrapped.js` and `relations.js` (`wrapped/code_version.ts`). It is built as `wrapped_new` and swapped in once complete.
 
-The years are listed in `WRAPPED_YEARS` in `wrapped/years.ts`. For 2026 so far there are about 61,000 people: 335 MB of documents, one to one and a half minutes and about half a gigabyte of memory. Another year costs about as much again in disk and time.
+The years are listed in `WRAPPED_YEARS` in `wrapped/years.ts`. For 2026 so far there are about 61,000 people: 365 MB of documents, one to one and a half minutes and about half a gigabyte of memory. Another year costs about as much again in disk and time.
 
 The export is read once into typed arrays and everybody's document is worked out from those, because pairs of people who met run into tens of millions.
 
@@ -41,6 +41,9 @@ The export is read once into typed arrays and everybody's document is worked out
 - **A miss** is a round decided by averages that the competitor did not advance from, or fourth place in a final. After a tie for second the podium ends at 2. Linked rounds are left out, because their advancement is shared.
 - **Places in a final** decide podiums and fourth places. In a linked final it is the place over both rounds (`global_pos`), so somebody who skipped the second round can still be on the podium. `pos` is the place within one round only, and decides every other final: in a head-to-head one `global_pos` follows the times, not the matches.
 - **Ranks** compare bests at the end of the previous year with those now, in the world and in the country the person competes for now.
+- **Own records** are the person's national, continental and world records, as the export marks them. A world record of theirs is not among the ones they witnessed.
+- **The most solves** at a competition are only given with at most two others who did as many, because at a small one half of the people do every round. The place by solves in a country goes up to the tenth, in the upper half of at least five people.
+- **Podiums at nationals** are among citizens of the country only, as on the WCA site, so somebody can be third there and fifth in the final. Which country somebody was a citizen of goes by the result, not by today. Linked finals go by the place over both rounds. Championships of a continent or of several countries do not count.
 - **Fastest of the week** in a country needs at least five people from it with a result in that event that week. Weeks run from Monday to Sunday; one that crosses into another year is left out.
 - **The shared podium** is the best one with the person met most often: the lowest sum of both places, and the latest of those.
 - **Delegates and organizers** get a page for a year in which they only delegated or organized. Only competitions with results count.
