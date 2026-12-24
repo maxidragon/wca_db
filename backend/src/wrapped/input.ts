@@ -7,6 +7,7 @@ import {
   Person,
   YearResults,
 } from "./data";
+import { NationalPodium } from "./nationals";
 
 /** Everything loaded for one year. People, events and competitions are referred to by index. */
 export interface LoadedYear {
@@ -17,6 +18,8 @@ export interface LoadedYear {
   competitions: Competition[];
   results: YearResults;
   careers: Careers;
+  /** By person, over the whole career and in its order. */
+  nationalPodiums: Map<number, NationalPodium[]>;
 }
 
 export interface WrappedInput extends LoadedYear {
