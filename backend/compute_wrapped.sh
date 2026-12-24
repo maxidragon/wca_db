@@ -38,7 +38,7 @@ if [ "$IF_OUTDATED" = "1" ]; then
   fi
 fi
 
-echo "Computing wrapped in $DB_NAME (this takes about a minute)..."
+echo "Computing wrapped in $DB_NAME (this takes a few minutes)..."
 cd "$SCRIPT_DIR"
 # Half a gigabyte in all is enough for a whole export; without a limit Node takes twice that.
 node --max-old-space-size=512 --max-semi-space-size=8 dist/compute_wrapped.js "$DB_NAME"

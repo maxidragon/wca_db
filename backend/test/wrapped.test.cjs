@@ -222,9 +222,10 @@ async function withServer(options, run) {
   }
 }
 
-async function documentOf(person) {
-  const [[row]] = await admin.query("SELECT data FROM wrapped WHERE person_id = ? AND year = 2026", [
+async function documentOf(person, year = 2026) {
+  const [[row]] = await admin.query("SELECT data FROM wrapped WHERE person_id = ? AND year = ?", [
     person,
+    year,
   ]);
   return JSON.parse(row.data);
 }
@@ -477,6 +478,24 @@ test("a rebuild swaps the finished table in and leaves nothing behind", { skip: 
   assert.deepEqual(leftovers, []);
 });
 
+test("an earlier year knows nothing of what came after it", { skip: !socket }, async () => {
+  assert.equal(await computeWrapped(builder, [2026, 2025]), 15);
+  assert.equal((await documentOf("2025ADAA01")).totals.rounds, 7);
+
+  const ada = await documentOf("2025ADAA01", 2025);
+  assert.equal(ada.year, 2025);
+  assert.deepEqual(ada.competitions.map(({ id }) => id), ["Old2025"]);
+  assert.equal(ada.totals.rounds, 1);
+  assert.equal(ada.best.value, 1200, "not the 800 of 2026");
+  assert.deepEqual(ada.nationals, {
+    podiums: [{ competition: 0, event: "333", place: 1 }],
+    earlier: 0,
+  });
+  const leo = await documentOf("2012LEOL01", 2025);
+  assert.deepEqual(leo.organized.competitions.map(({ id }) => id), ["Old2025"]);
+  await computeWrapped(builder, [2026]);
+});
+
 test("the table says which code built it", { skip: !socket }, async () => {
   const [[table]] = await pool.query(
     `SELECT table_comment AS builtBy FROM information_schema.tables
@@ -512,7 +531,7 @@ test("a year without competitions is a 404 naming the last one", { skip: !socket
     assert.equal((await unknown.json()).person, null);
     assert.equal((await get("/not-an-id/2026")).status, 400);
     assert.equal((await get("/2025ADAA01/26")).status, 400);
-    assert.equal((await get("/2025ADAA01/2025")).status, 400, "a year that is not on offer");
+    assert.equal((await get("/2025ADAA01/2023")).status, 400, "a year that is not on offer");
   }),
 );
 

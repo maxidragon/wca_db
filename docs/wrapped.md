@@ -24,7 +24,7 @@ The app validates what it gets. Adding a field is safe; renaming or removing one
 
 `wrapped` has one row per person and year: `person_id`, `year` and the document in `data`. `compute_wrapped.sh` builds it, as part of every import, and on a deploy that finds it missing or built by other code. The table's comment holds the version of the code that built it: a hash of the compiled `wrapped/`, `compute_wrapped.js` and `relations.js` (`wrapped/code_version.ts`). It is built as `wrapped_new` and swapped in once complete.
 
-The years are listed in `WRAPPED_YEARS` in `wrapped/years.ts`. For 2026 so far there are about 61,000 people: 365 MB of documents, one to one and a half minutes and about half a gigabyte of memory. Another year costs about as much again in disk and time.
+The years are listed in `WRAPPED_YEARS` in `wrapped/years.ts`: 2026, 2025 and 2024. A new one is never added on its own: put it there, and once it has been computed, in the list of the app. Every year has 61,000 to 64,000 people, about 400 MB of documents and one and a half to three minutes of work. All three take 1.8 GB on disk, as much again while a new table is being built, and about half a gigabyte of memory, because they are computed one after another.
 
 The export is read once into typed arrays and everybody's document is worked out from those, because pairs of people who met run into tens of millions.
 
@@ -36,10 +36,11 @@ The export is read once into typed arrays and everybody's document is worked out
 - **The best solve** is the fastest one in the timed event with the most solves. Its scramble is given for every scramble group, since the export does not say which one a competitor was in. The times of everybody else on it are given only when there was a single group.
 - **Meeting** somebody means having results at the same competition. Competitions held in several places at once, told apart as in [relations](relations.md), do not count: they have no place on the map either.
 - **People met most often** need three competitions in common; the hardest opponents need eight rounds in common and more than half of them lost, and go by the share lost. Up to five of each are listed. Head-to-head rounds do not count towards who finished ahead.
-- **A new place** is more than 10 km from every earlier one: the export spells one city in several ways.
+- **A new place** is a city the person had not competed in before (`wrapped/places.ts`). Two competitions were in the same place when they are up to 1 km apart, up to 50 km apart with the same city name, or up to 10 km apart with names that are spellings of one another: the export writes one city in several ways.
 - **A miss** is a round decided by averages that the competitor did not advance from, or fourth place in a final. After a tie for second the podium ends at 2. Linked rounds are left out, because their advancement is shared.
 - **Places in a final** decide podiums and fourth places. In a linked final it is the place over both rounds (`global_pos`), so somebody who skipped the second round can still be on the podium. `pos` is the place within one round only, and decides every other final: in a head-to-head one `global_pos` follows the times, not the matches.
-- **Ranks** compare bests at the end of the previous year with those now, in the world and in the country the person competes for now.
+- **An earlier year** is worked out as it stood when it ended: later results count for nothing in it.
+- **Ranks** compare bests at the end of the previous year with those at the end of the year, or now while it goes on, in the world and in the country the person competes for now.
 - **Own records** are the person's national, continental and world records, as the export marks them. A world record of theirs is not among the ones they witnessed.
 - **The most solves** at a competition are only given with at most two others who did as many, because at a small one half of the people do every round. The place by solves in a country goes up to the tenth, in the upper half of at least five people.
 - **Podiums at nationals** are among citizens of the country only, as on the WCA site, so somebody can be third there and fifth in the final. Which country somebody was a citizen of goes by the result, not by today. Linked finals go by the place over both rounds. Championships of a continent or of several countries do not count.
