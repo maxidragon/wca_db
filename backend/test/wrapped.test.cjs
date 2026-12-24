@@ -3,10 +3,7 @@ const assert = require("node:assert/strict");
 const express = require("express");
 const mysql = require("mysql2");
 const mysqlPromise = require("mysql2/promise");
-const jwt = require("jsonwebtoken");
 
-// Read once when the module loads, so it has to be set before the require.
-process.env.JWT_SECRET = "test-jwt-secret";
 const { computeWrapped } = require("../dist/compute_wrapped");
 const { wrappedCodeVersion } = require("../dist/wrapped/code_version");
 const { createWrappedApp, networkOf } = require("../dist/wrapped/endpoint");
@@ -14,8 +11,6 @@ const { createWrappedApp, networkOf } = require("../dist/wrapped/endpoint");
 const socket = process.env.TEST_DB_SOCKET;
 const database = `wca_wrapped_test_${process.pid}`;
 let admin, builder, pool;
-
-const session = jwt.sign({ wcaUserId: 1 }, "test-jwt-secret", { audience: "wrapped", expiresIn: "7d" });
 
 const five = (time) => Array(5).fill(time);
 
@@ -220,9 +215,7 @@ async function withServer(options, run) {
   await new Promise((resolve) => server.once("listening", resolve));
   try {
     const base = `http://127.0.0.1:${server.address().port}/api/wrapped`;
-    await run((path, headers) =>
-      fetch(base + path, { headers: { Authorization: `Bearer ${session}`, ...headers } }),
-    );
+    await run((path, headers) => fetch(base + path, { headers }));
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
@@ -492,7 +485,7 @@ test("the table says which code built it", { skip: !socket }, async () => {
   assert.equal(table.builtBy, wrappedCodeVersion());
 });
 
-test("anybody logged in can read a year from any site", { skip: !socket }, () =>
+test("anybody can read a year from any site", { skip: !socket }, () =>
   withServer({}, async (get) => {
     const response = await get("/2025adaa01/2026", { Origin: "https://example.com" });
     assert.equal(response.status, 200);

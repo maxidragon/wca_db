@@ -73,7 +73,7 @@ async function statusWith(path, token) {
 
 const YEAR = "/api/wrapped/2025ADAA01/2026";
 
-test("a login on the wrapped page opens the wrapped data and nothing else", async () => {
+test("a login on the wrapped page opens nothing on this site", async () => {
   const response = await logIn("/api/wrapped/login", { code: "good", redirectUri: APP });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
@@ -83,18 +83,16 @@ test("a login on the wrapped page opens the wrapped data and nothing else", asyn
   const { exp, iat } = jwt.verify(token, SECRET);
   assert.equal(exp - iat, 7 * 24 * 60 * 60);
 
-  assert.equal(await statusWith(YEAR, token), 200);
   assert.equal(await statusWith("/api/other", token), 401);
 });
 
-test("a login on this site opens everything but the wrapped data", async () => {
+test("a login on this site opens what needs one", async () => {
   const response = await logIn("/auth/wca/login", {
     code: "good-here",
     redirectUri: SITE_LOGIN,
   });
   const { token } = await response.json();
   assert.equal(await statusWith("/api/other", token), 200);
-  assert.equal(await statusWith(YEAR, token), 401);
 });
 
 test("a code issued for the wrapped page buys no session for this site", async () => {
@@ -107,18 +105,13 @@ test("a code issued for the wrapped page buys no session for this site", async (
   assert.equal(exchanged, null);
 });
 
-test("a year is refused without a session of the wrapped page", async () => {
-  const sign = (secret, options) => jwt.sign({ wcaUserId: 7 }, secret, options);
-  assert.equal(await statusWith(YEAR, undefined), 401);
-  assert.equal(await statusWith(YEAR, "test-service-token"), 401);
-  assert.equal(await statusWith(YEAR, sign("another-secret", { audience: "wrapped" })), 401);
-  assert.equal(await statusWith(YEAR, sign(SECRET, { audience: "wrapped", expiresIn: -1 })), 401);
+test("a year opens without a login, and whatever token comes with it", async () => {
+  assert.equal(await statusWith(YEAR, undefined), 200);
+  const expired = jwt.sign({ wcaUserId: 7 }, SECRET, { audience: "wrapped", expiresIn: -1 });
+  assert.equal(await statusWith(YEAR, expired), 200);
 });
 
-test("the page can read why it was refused, and may send the header with the session", async () => {
-  const refused = await fetch(base + YEAR, { headers: SITE });
-  assert.equal(refused.status, 401);
-  assert.equal(refused.headers.get("access-control-allow-origin"), "*");
+test("a page that still sends a session with the request may do so", async () => {
   const preflight = await fetch(base + YEAR, {
     method: "OPTIONS",
     headers: {
