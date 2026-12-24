@@ -41,8 +41,8 @@ const COMPETITIONS = [
   // Fewest Moves in two cities: nobody met anybody.
   ["Cities2026", "Multiple cities", "Poland", "2026-03-14", 51, 19],
   ["Dual2026", "Gdansk", "Poland", "2026-04-18", 54.4, 18.6],
-  // Two kilometres from First2026, so not a new place.
-  ["Third2026", "Krakow", "Poland", "2026-06-06", 50.02, 20],
+  // Across the city from First2026, so not a new place.
+  ["Third2026", "Krakow", "Poland", "2026-06-06", 50.2, 20],
 ];
 
 const FIRST_ROUND = {
@@ -255,7 +255,7 @@ test("a competitor's year is put together from the export", { skip: !socket }, a
       { id: "First2026", lat: 50, new_place: false, new_country: false, records: 3, final: { event: "333", place: 4 } },
       { id: "Second2026", lat: 52.5, new_place: true, new_country: true, records: 2, final: { event: "333", place: 4 } },
       { id: "Cities2026", lat: null, new_place: false, new_country: false, records: 2, final: { event: "333fm", place: 1 } },
-      { id: "Third2026", lat: 50.02, new_place: false, new_country: false, records: 1, final: { event: "333", place: 1 } },
+      { id: "Third2026", lat: 50.2, new_place: false, new_country: false, records: 1, final: { event: "333", place: 1 } },
     ],
   );
   assert.deepEqual(ada.totals, { rounds: 7, solves: 32, dnfs: 1, finals: 4, podiums: 2, time: 28300 });
