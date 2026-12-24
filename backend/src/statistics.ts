@@ -254,10 +254,15 @@ const preferredType = (event: string): "single" | "average" =>
 export function buildStatisticsQuery(
   f: StatisticsFilters,
   options: StatisticsOptions,
-  penalties?: Record<string, number>,
+  prepared: RowDataPacket[] = [],
 ) {
   const params: (string | number | null)[] = [];
-  let penaltiesQuery: { sql: string; params: string[] } | undefined;
+  // A statement whose rows the statistic needs as parameters: getStatistics runs it first
+  // and passes them back in as `prepared`. Without them, as for the cache key, the statement
+  // is the same with NULL in their place.
+  let preparation:
+    | { sql: string; params: (string | number | null)[] }
+    | undefined;
   // Region means the competitor's country when the result was set for these statistics,
   // and the competition's country for those; every other statistic means the competitor's
   // country today, which is a property of the person rather than of the result.
@@ -392,18 +397,19 @@ export function buildStatisticsQuery(
         };
       };
       // A competitor missing an event is counted one past its last regional rank. Those
-      // penalties are read by their own statement first (penaltiesQuery, run by
-      // getStatistics) and come in here as parameters. Worked out inside this statement they
-      // cost two more passes over the rank set and a join of every rank back to them, which
-      // was most of the statistic's time. Without them, as for the cache key, the statement
-      // is the same with NULL in their place.
-      const penalty = (id: string) => penalties?.[id] ?? null;
+      // penalties are read by their own statement first and come in here as parameters.
+      // Worked out inside this statement they cost two more passes over the rank set and a
+      // join of every rank back to them, which was most of the statistic's time.
+      const penalties = new Map(
+        prepared.map((row) => [String(row.event_id), Number(row.penalty)]),
+      );
+      const penalty = (id: string) => penalties.get(id) ?? null;
       const penaltyTotal = eventIds.reduce(
         (total, id) => total + (penalty(id) ?? 0),
         0,
       );
       const rankSet = regionalWhere();
-      penaltiesQuery = {
+      preparation = {
         sql: `SELECT r.event_id, MAX(r.${field})+1 AS penalty FROM ranks_${f.type} r ${regionalJoins} WHERE ${rankSet.where} GROUP BY r.event_id`,
         params: rankSet.params,
       };
@@ -519,16 +525,22 @@ export function buildStatisticsQuery(
       // Every successful round supplies at least one attempt equal to its best, so the
       // 100th round best is a safe upper bound on the 100th attempt. Reading that bound off
       // the event's result index first leaves the rest of the query the few hundred rows
-      // that can still qualify, rather than every successful round in the export.
-      const cutoff = `SELECT MAX(round_value) AS value FROM (SELECT ${roundValue} AS round_value FROM results r ${rowJoins()} WHERE ${eligibility()} ORDER BY round_value LIMIT 100) fastest_rounds`;
+      // that can still qualify, rather than every successful round in the export. It has to
+      // be a statement of its own: as a subquery the bound is unknown while MariaDB plans,
+      // so it read every result in the export instead of that range of the index.
+      const cutoffQuery = `SELECT MAX(round_value) AS value FROM (SELECT ${roundValue} AS round_value FROM results r ${rowJoins()} WHERE ${eligibility()} ORDER BY round_value LIMIT 100) fastest_rounds`;
+      preparation = { sql: cutoffQuery, params: params.splice(0) };
+      const cutoff: number | null = prepared[0]?.value ?? null;
       // The competitor, their nationality at the time and the competition are names on at
       // most a few hundred qualifying rows. Reading them inside the scan instead lets
       // MariaDB drive the plan from all of countries and visit every result of each.
-      const rounds = `SELECT r.id AS result_id, r.person_id, r.country_id, r.competition_id, r.event_id, ${roundValue} AS round_value FROM results r ${rowJoins()} WHERE ${eligibility()} AND ${roundValue}<=(SELECT value FROM cutoff)`;
+      const rounds = `SELECT r.id AS result_id, r.person_id, r.country_id, r.competition_id, r.event_id, ${roundValue} AS round_value FROM results r ${rowJoins()} WHERE ${eligibility()} AND ${roundValue}<=?`;
+      params.push(cutoff);
+      if (f.type === "single") params.push(cutoff);
       const named = `SELECT s.result_id, s.person_id, p.name AS person_name, rc.name AS country_name, s.competition_id, c.name AS competition_name, s.event_id, s.round_value, s.value${f.type === "single" ? ", s.attempt_number" : ""}, s.result_rank FROM (SELECT eligible.*, RANK() OVER (ORDER BY value) AS result_rank FROM eligible) s JOIN persons p ON p.wca_id=s.person_id AND p.sub_id=1 JOIN countries rc ON rc.id=s.country_id JOIN competitions c ON c.id=s.competition_id WHERE s.result_rank<=100`;
-      sql = `WITH cutoff AS (${cutoff}), eligible_rounds AS (${rounds}), eligible AS (
+      sql = `WITH eligible_rounds AS (${rounds}), eligible AS (
         SELECT er.*, ${f.type === "single" ? "a.value, a.attempt_number" : "er.round_value AS value"}
-        FROM eligible_rounds er${f.type === "single" ? " JOIN result_attempts a ON a.result_id=er.result_id WHERE a.value>0 AND a.value<=(SELECT value FROM cutoff)" : ""}
+        FROM eligible_rounds er${f.type === "single" ? " JOIN result_attempts a ON a.result_id=er.result_id WHERE a.value>0 AND a.value<=?" : ""}
       ) ${named}`;
       if (f.statistic === "top-100-appearances") {
         sql = `WITH top_results AS (${sql}) SELECT person_id, MAX(person_name) AS person_name, MAX(country_name) AS country_name, COUNT(*) AS count FROM top_results GROUP BY person_id`;
@@ -743,7 +755,7 @@ export function buildStatisticsQuery(
     resultType,
     countSql: `WITH standings AS (${sql}) SELECT COUNT(*) AS total FROM standings`,
     countParams: params,
-    penaltiesQuery,
+    preparation,
   };
 }
 
@@ -753,18 +765,12 @@ export async function getStatistics(
   options: StatisticsOptions,
 ) {
   let query = buildStatisticsQuery(filters, options);
-  if (query.penaltiesQuery) {
-    const [penaltyRows] = await pool.query<RowDataPacket[]>(
-      statisticsStatement(query.penaltiesQuery.sql),
-      query.penaltiesQuery.params,
+  if (query.preparation) {
+    const [prepared] = await pool.query<RowDataPacket[]>(
+      statisticsStatement(query.preparation.sql),
+      query.preparation.params,
     );
-    query = buildStatisticsQuery(
-      filters,
-      options,
-      Object.fromEntries(
-        penaltyRows.map((row) => [String(row.event_id), Number(row.penalty)]),
-      ),
-    );
+    query = buildStatisticsQuery(filters, options, prepared);
   }
   const [rows] = await pool.query<RowDataPacket[]>(
     statisticsStatement(query.sql),
@@ -828,9 +834,10 @@ export function chunkFiltersFor(filters: StatisticsFilters): StatisticsFilters {
 // The first chunk of every statistic's default view is computed after each import and
 // stored in `statistics_defaults` (compute_statistics_defaults.sh), so the view a visitor
 // lands on is answered without running the statistic, even right after an import or a
-// restart has emptied the in-memory cache. The key hashes the statement itself as well as
-// the export and the filters, so after a deploy that changes a statistic's query the stored
-// answer from the previous code no longer matches and the statistic runs live instead.
+// restart has emptied the in-memory cache. The key hashes the statement itself, and the one
+// it is prepared by, as well as the export and the filters, so after a deploy that changes a
+// statistic's query the stored answer from the previous code no longer matches and the
+// statistic runs live instead.
 export function storedChunkKey(
   chunkFilters: StatisticsFilters,
   options: StatisticsOptions,
@@ -843,6 +850,7 @@ export function storedChunkKey(
         chunkFilters,
         query.sql,
         query.params,
+        ...(query.preparation ? [query.preparation] : []),
       ]),
     )
     .digest("hex");
