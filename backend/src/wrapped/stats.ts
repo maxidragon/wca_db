@@ -13,6 +13,17 @@ export function isTimed(eventId: string): boolean {
   return !NOT_TIMED.has(eventId);
 }
 
+/** Stands in a Multi-Blind result for a time nobody wrote down. */
+const UNKNOWN_SECONDS = 99_999;
+
+/** Centiseconds a successful attempt took, or null when its result does not tell. */
+export function timeTaken(eventId: string, value: number): number | null {
+  if (eventId !== "333mbf") return isTimed(eventId) ? value : null;
+  // 0DDTTTTTMM: 99 minus the points, the seconds, the cubes missed.
+  const seconds = Math.floor(value / 100) % 100_000;
+  return seconds === UNKNOWN_SECONDS ? null : seconds * 100;
+}
+
 const SLOWEST = Number.MAX_SAFE_INTEGER;
 
 /** A DNF sorts behind every time. */
