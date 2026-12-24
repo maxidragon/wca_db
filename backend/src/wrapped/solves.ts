@@ -17,6 +17,7 @@ import {
   isTimed,
   sampleIndices,
   solvesUnderBarrier,
+  timeTaken,
 } from "./stats";
 
 const LONGEST_LIST = 200;
@@ -98,7 +99,7 @@ export function totalsOf(input: WrappedInput, year: PersonYear): Totals {
     totals.solves += solves.length;
     for (const { value } of solves) {
       if (value === DNF) totals.dnfs++;
-      else if (isTimed(events[event])) totals.time += value;
+      else totals.time += timeTaken(events[event], value) ?? 0;
     }
   }
   for (const row of year.rows) {

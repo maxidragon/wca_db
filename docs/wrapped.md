@@ -32,7 +32,7 @@ The export is read once into typed arrays and everybody's document is worked out
 ## Rules
 
 - **Years** go by the competition's start date.
-- **A solve** is an attempt that was started, so a DNF is one and a DNS is not. The time spent solving leaves out DNFs, Fewest Moves and Multi-Blind.
+- **A solve** is an attempt that was started, so a DNF is one and a DNS is not. The time spent solving leaves out DNFs, Fewest Moves and Multi-Blind attempts of unknown time: the export has no time for them.
 - **Records:** equalling a personal record is a record too, as on the WCA site, and so is a first result.
 - **The best solve** is the fastest one in the timed event with the most solves. Its scramble is given for every scramble group, since the export does not say which one a competitor was in. The times of everybody else on it are given only when there was a single group.
 - **Meeting** somebody means having results at the same competition. Competitions held in several places at once, told apart as in [relations](relations.md), do not count: they have no place on the map either.

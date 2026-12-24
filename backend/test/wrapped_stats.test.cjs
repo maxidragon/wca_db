@@ -7,8 +7,29 @@ const {
   longestRun,
   sampleIndices,
   solvesUnderBarrier,
+  timeTaken,
   weekNumber,
 } = require("../dist/wrapped/stats");
+const { totalsOf } = require("../dist/wrapped/solves");
+
+test("the time an attempt took is read out of a Multi-Blind result", () => {
+  assert.equal(timeTaken("333", 1234), 1234);
+  assert.equal(timeTaken("333mbf", 890327202), 327200, "10/12 in 54:32");
+  assert.equal(timeTaken("333mbf", 970360000), 360000, "2/2 in an hour");
+  assert.equal(timeTaken("333mbf", 979999900), null, "2/2 in an unknown time");
+  assert.equal(timeTaken("333fm", 25), null);
+});
+
+test("the time spent solving adds up solves and Multi-Blind attempts", () => {
+  const input = { events: ["333", "333mbf", "333fm"], results: {} };
+  const solves = new Map([
+    [0, [{ value: 1000 }, { value: -1 }]],
+    [1, [{ value: 890327202 }, { value: 979999900 }, { value: -1 }]],
+    [2, [{ value: 25 }]],
+  ]);
+  const totals = totalsOf(input, { rows: [], solves });
+  assert.deepEqual([totals.solves, totals.dnfs, totals.time], [6, 2, 328200]);
+});
 
 test("a barrier is broken by the first time under a round number", () => {
   assert.equal(barrierBroken(1003, 998), 1000);

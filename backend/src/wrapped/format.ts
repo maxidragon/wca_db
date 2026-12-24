@@ -56,7 +56,7 @@ export interface Totals {
   dnfs: number;
   finals: number;
   podiums: number;
-  /** Centiseconds of every solve that has a time. */
+  /** Centiseconds of every solve that has a time, Multi-Blind attempts included. */
   time: number;
 }
 
