@@ -14,12 +14,34 @@ test("another venue of the same city is not a new place, however far across it",
   assert.equal(isNewPlace(place("Krakow", 50.2, 20), [krakow]), false);
 });
 
-test("a town next to a city is a new place", () => {
+test("a town next to a city is a new place, however near it is", () => {
   assert.equal(isNewPlace(place("Wieliczka", 50.2, 20), [krakow]), true);
+  assert.equal(isNewPlace(place("Wieliczka", 50.02, 20), [krakow]), true);
+  assert.equal(isNewPlace(place("Sopot", 50.02, 20), [place("Gdynia", 50, 20)]), true);
 });
 
 test("another spelling of a city is not a new place", () => {
-  assert.equal(isNewPlace(place("Cracow", 50.02, 20), [krakow]), false);
+  const spellings = [
+    ["Kraków", "Krakow"],
+    ["Bogotá D.C.", "Bogota"],
+    ["Bogota", "Bogotá D.C."],
+    ["Ha Noi", "Hanoi"],
+    ["St. Gallen (SG)", "St.Gallen"],
+    ["Capelle aan den IJssel", "Capelle aan de IJssel"],
+    ["Milan", "Milano"],
+    ["Netanya", "Natanya"],
+  ];
+  for (const [now, before] of spellings) {
+    assert.equal(isNewPlace(place(now, 50.05, 20), [place(before, 50, 20)]), false, now);
+  }
+});
+
+test("a venue filed under another name is not a new place", () => {
+  assert.equal(isNewPlace(place("Cracow", 50.005, 20), [krakow]), false);
+});
+
+test("a town with a similar name further away is a new place", () => {
+  assert.equal(isNewPlace(place("Nowy Krakow", 50.2, 20), [krakow]), true);
 });
 
 test("a city of the same name somewhere else is a new place", () => {
