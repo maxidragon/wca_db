@@ -29,13 +29,16 @@ ALTER TABLE statistics_entries_new
   MODIFY attempts SMALLINT UNSIGNED NOT NULL,
   ADD PRIMARY KEY (competition_id, person_id, event_id, country_id);
 
+-- An attempt is one that was started: a DNF (-1) counts, a DNS (-2) and an unused slot (0) do
+-- not. `wrapped` counts solves the same way, so the two show the same numbers.
+--
 -- LEFT JOIN so a result that carries no attempt rows still counts as attendance, which is
 -- what the competition and competitor counts are asking about.
 INSERT INTO statistics_entries_new
   (competition_id, person_id, event_id, country_id, solves, attempts)
 SELECT r.competition_id, r.person_id, r.event_id, r.country_id,
        SUM(CASE WHEN a.value > 0 THEN 1 ELSE 0 END),
-       SUM(CASE WHEN a.value <> 0 THEN 1 ELSE 0 END)
+       SUM(CASE WHEN a.value > 0 OR a.value = -1 THEN 1 ELSE 0 END)
 FROM results r
 LEFT JOIN result_attempts a ON a.result_id = r.id
 GROUP BY r.competition_id, r.person_id, r.event_id, r.country_id;

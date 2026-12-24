@@ -90,7 +90,7 @@ export const STATISTICS = [
     id: "most-solves",
     name: "Most personal solves",
     description:
-      "Successful individual attempts, with fewer attempts breaking ties. Choose a year for the yearly leaderboard; DNF and DNS count as attempts.",
+      "Successful individual attempts, with fewer attempts breaking ties. Choose a year for the yearly leaderboard. A DNF counts as an attempt, a DNS does not.",
     filters: ["region", "gender", "year", "events"],
   },
   {

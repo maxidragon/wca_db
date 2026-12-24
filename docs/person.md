@@ -8,6 +8,8 @@ A competition held in several places at once is listed under a multi-country reg
 
 Medals count official finals whose single was successful, so a final nobody solved is not a podium; a round won before the final is not a medal either. A final held as linked rounds is one final, decided by the place over all of them, so skipping its last round does not lose a medal won in the first. Records count the world, continental and national markers on both the single and the average of a result. Venue names are the labels of the links the export stores, so the same hall groups together whatever the link says. Competitions are those with results — an upcoming registration is not one. The competition table shows events and rounds as competed in / total at the competition, counting recorded results (including DNF/DNS). Each distinct event and round-type pair counts as one round, regardless of how many people entered it. Attendance shared with another competitor counts competitions, not results. Each competition also counts the personal records it set: an event's single or average counts when its best there beats every earlier competition, a competitor's first valid result included, and at most once per competition however many rounds improved it. The longest PR streak is the most consecutive competitions that each set at least one.
 
+Attempts are those that were started: a DNF counts, a DNS does not, as on the Statistics page.
+
 ## Layout
 
 The counts sit above six tabs, the open one kept in the URL as `tab=…` and left out for the first:
