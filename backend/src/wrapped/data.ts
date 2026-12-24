@@ -7,6 +7,7 @@
  */
 import { Connection, RowDataPacket } from "mysql2";
 import { STAFF_ASSIGNMENTS, StaffRole } from "../relations";
+import { Gender } from "./format";
 import { Point } from "./stats";
 
 export interface Competition {
@@ -31,6 +32,7 @@ export interface Country {
 export interface Person {
   id: string;
   name: string;
+  gender: Gender;
   /** The country they compete for now, which is the one the WCA ranks them in. */
   country: number;
 }
@@ -213,7 +215,7 @@ export async function loadPeople(
   const countryIndex = new Map(countries.map(({ id }, index) => [id, index]));
   const rows = await query(
     connection,
-    "SELECT wca_id, name, country_id FROM persons WHERE sub_id = 1 ORDER BY wca_id"
+    "SELECT wca_id, name, gender, country_id FROM persons WHERE sub_id = 1 ORDER BY wca_id"
   );
   return rows.map((row) => {
     const country = countryIndex.get(row.country_id);
@@ -221,6 +223,7 @@ export async function loadPeople(
     return {
       id: row.wca_id,
       name: romanName(row.name),
+      gender: row.gender === "m" || row.gender === "f" ? row.gender : null,
       country,
     };
   });

@@ -136,6 +136,7 @@ export function createPeople(input: WrappedInput, attendees: Grouped) {
     return {
       id: people[other].id,
       name: people[other].name,
+      gender: people[other].gender,
       rounds: shared[other],
       behind: behind[other],
     };
@@ -145,6 +146,7 @@ export function createPeople(input: WrappedInput, attendees: Grouped) {
     return {
       id: people[other].id,
       name: people[other].name,
+      gender: people[other].gender,
       competitions: together[other],
       rounds: shared[other],
       ahead: ahead[other],

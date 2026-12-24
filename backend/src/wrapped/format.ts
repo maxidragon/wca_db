@@ -156,9 +156,13 @@ export interface People {
   rivals: Rival[];
 }
 
+/** Null for any other gender and for an unknown one. */
+export type Gender = "m" | "f" | null;
+
 export interface Rival {
   id: string;
   name: string;
+  gender: Gender;
   rounds: number;
   behind: number;
 }
@@ -173,6 +177,7 @@ export interface SharedPodium {
 export interface Companion {
   id: string;
   name: string;
+  gender: Gender;
   competitions: number;
   rounds: number;
   /** Rounds the person finished ahead or behind; the rest were shared places. */
@@ -198,7 +203,7 @@ export interface Miss extends RoundReference {
   cut_average: number;
   gap: number;
   /** Results around the cut, in order of place. */
-  rows: { id: string; name: string; place: number; average: number }[];
+  rows: { id: string; name: string; gender: Gender; place: number; average: number }[];
 }
 
 export interface NarrowWin extends RoundReference {
