@@ -27,7 +27,8 @@ interface WcaUserInfo {
 
 /**
  * The audience of a session started on the wrapped page. That page is served from another site,
- * next to pages that are not ours, so a session from there opens the wrapped data and nothing else.
+ * next to pages that are not ours, so a session from there opens nothing here: it only tells that
+ * page who is reading.
  */
 const WRAPPED_AUDIENCE = "wrapped"
 
@@ -138,7 +139,7 @@ export function ensureAuthenticated(req: Request, res: Response, next: NextFunct
   }
   try {
     const decoded = jwt.verify(token, JWT_SECRET)
-    // A session with an audience is good only where that audience is asked for.
+    // A session with an audience is for another site.
     if (typeof decoded === "string" || decoded.aud !== undefined) {
       return res.status(401).json({ error: "Invalid token" })
     }
@@ -147,15 +148,4 @@ export function ensureAuthenticated(req: Request, res: Response, next: NextFunct
   } catch (err) {
     return res.status(401).json({ error: "Invalid token" })
   }
-}
-
-/** Lets in a session from `loginToWrapped`, and no other. */
-export function ensureWrappedSession(req: Request, res: Response, next: NextFunction) {
-  const token = req.headers.authorization?.split(" ")[1] ?? ""
-  try {
-    jwt.verify(token, JWT_SECRET, { audience: WRAPPED_AUDIENCE })
-  } catch {
-    return res.status(401).json({ error: "Log in with your WCA account." })
-  }
-  next()
 }
