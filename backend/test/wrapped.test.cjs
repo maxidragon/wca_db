@@ -33,6 +33,8 @@ const PEOPLE = [
   ["2024KIMK01", "Kim", "Poland"],
   ["2012LEOL01", "Leo", "Poland"],
 ];
+/** As in the export: another gender is "o", and some have none. */
+const GENDERS = { "2025BENB01": "m", "2026CYDC01": "f", "2026EVEE01": "o" };
 
 const COMPETITIONS = [
   ["Old2025", "Krakow, Hall", "Poland", "2025-05-10", 50, 20],
@@ -162,7 +164,7 @@ before(async () => {
     "INSERT INTO countries VALUES ('Germany','Germany','DE'),('Poland','Poland','PL')",
     "CREATE TABLE events (id VARCHAR(6) PRIMARY KEY, `rank` INT)",
     "INSERT INTO events VALUES ('333',10),('333fm',20)",
-    "CREATE TABLE persons (wca_id VARCHAR(10), sub_id INT, name VARCHAR(80), country_id VARCHAR(50))",
+    "CREATE TABLE persons (wca_id VARCHAR(10), sub_id INT, name VARCHAR(80), country_id VARCHAR(50), gender VARCHAR(1))",
     `CREATE TABLE competitions (id VARCHAR(32) PRIMARY KEY, name VARCHAR(50), city_name VARCHAR(50),
        country_id VARCHAR(50), start_date DATE, end_date DATE, latitude INT, longitude INT)`,
     "CREATE TABLE competition_venues (competition_id VARCHAR(32))",
@@ -190,7 +192,7 @@ before(async () => {
     await admin.query(sql);
   }
   await admin.query("INSERT INTO persons VALUES ?", [
-    PEOPLE.map(([id, name, country]) => [id, 1, name, country]),
+    PEOPLE.map(([id, name, country]) => [id, 1, name, country, GENDERS[id] ?? null]),
   ]);
   await admin.query("INSERT INTO competitions VALUES ?", [
     COMPETITIONS.map(([id, city, country, date, lat, lon]) => [
@@ -303,11 +305,12 @@ test("a competitor's year is put together from the export", { skip: !socket }, a
   assert.equal(ada.people.met, 4);
   assert.equal(ada.people.new, 3);
   assert.deepEqual(
-    ada.people.together.map(({ name }) => name),
-    ["Ben", "Cyd", "Eve", "Gus"],
+    ada.people.together.map(({ name, gender }) => [name, gender]),
+    [["Ben", "m"], ["Cyd", "f"], ["Eve", null], ["Gus", null]],
   );
   assert.deepEqual(ada.people.together[0], {
-    id: "2025BENB01", name: "Ben", competitions: 3, rounds: 6, ahead: 1, behind: 5, podiums: 1,
+    id: "2025BENB01", name: "Ben", gender: "m", competitions: 3, rounds: 6, ahead: 1, behind: 5,
+    podiums: 1,
   });
   assert.deepEqual(ada.people.podium, {
     competition: 3,
@@ -323,6 +326,10 @@ test("a competitor's year is put together from the export", { skip: !socket }, a
   assert.equal(ada.misses.closest.length, 1, "one miss an event, the closest");
   const [miss] = ada.misses.closest;
   assert.deepEqual([miss.competition, miss.gap, miss.cut, miss.rows.length], [0, 10, 3, 4]);
+  assert.deepEqual(
+    miss.rows.map(({ name, gender }) => [name, gender]),
+    [["Ben", "m"], ["Cyd", "f"], ["Eve", null], ["Ada", null]],
+  );
   assert.deepEqual([ada.misses.win.competition, ada.misses.win.gap, ada.misses.win.other], [3, 20, "Ben"]);
   const { advance } = ada.misses;
   assert.deepEqual(

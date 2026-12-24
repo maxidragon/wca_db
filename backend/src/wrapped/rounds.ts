@@ -57,6 +57,7 @@ export function createMisses(input: WrappedInput) {
       rows: rows.map((other) => ({
         id: people[results.person[other]].id,
         name: people[results.person[other]].name,
+        gender: people[results.person[other]].gender,
         place: results.pos[other],
         average: results.average[other],
       })),
