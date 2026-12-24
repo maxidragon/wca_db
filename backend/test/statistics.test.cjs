@@ -17,6 +17,7 @@ const {
 const {
   computeStatisticsDefaults,
 } = require("../dist/compute_statistics_defaults");
+const { createHash } = require("node:crypto");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 // The fixture builds the derived tables exactly as an import does, so these tests exercise
@@ -1111,6 +1112,143 @@ integration(
     }
   },
 );
+
+integration(
+  "the top-100 cutoff follows the filters, for singles and averages",
+  async () => {
+    const results = [],
+      attempts = [];
+    for (let index = 0; index < 220; index++) {
+      const id = 10000 + index;
+      const best = 500 + index;
+      // Averages run opposite to singles, so a cutoff read off the wrong column shows.
+      results.push([
+        id,
+        "2025AAAA01",
+        "China",
+        "China2025",
+        "333",
+        "1",
+        1,
+        best,
+        2000 - index,
+        "",
+        "",
+        1,
+        "a",
+        99,
+      ]);
+      attempts.push([id, 1, best]);
+    }
+    await pool.query("INSERT INTO results VALUES ?", [results]);
+    await pool.query("INSERT INTO result_attempts VALUES ?", [attempts]);
+    try {
+      // What the filters leave out is faster than these, so a cutoff ignoring them is too low.
+      const filters = { region: "_Asia", gender: "f", year: "2025" };
+      const where =
+        "r.event_id='333' AND rc.continent_id='_Asia' AND p.gender='f' AND YEAR(c.start_date)=2025";
+      const joins =
+        "JOIN persons p ON p.wca_id=r.person_id AND p.sub_id=1 JOIN countries rc ON rc.id=r.country_id JOIN competitions c ON c.id=r.competition_id";
+      for (const [type, candidates] of [
+        [
+          "single",
+          `SELECT r.id AS result_id,a.value FROM results r JOIN result_attempts a ON a.result_id=r.id ${joins} WHERE ${where} AND a.value>0`,
+        ],
+        [
+          "average",
+          `SELECT r.id AS result_id,r.average AS value FROM results r ${joins} WHERE ${where} AND r.average>0`,
+        ],
+      ]) {
+        const [expected] = await pool.query(
+          `SELECT * FROM (SELECT v.*,RANK() OVER (ORDER BY value) AS \`rank\` FROM (${candidates}) v) ranked WHERE \`rank\`<=100 ORDER BY value,result_id`,
+        );
+        assert.ok(expected.length >= 100, type);
+        const query = { event: "333", type, page_size: "100", ...filters };
+        const top = await run({ statistic: "top-100", ...query });
+        const shape = (row) => [row.result_id, row.value, row.rank];
+        const inOrder = (rows) =>
+          rows.map(shape).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+        assert.equal(top.total, expected.length, type);
+        assert.deepEqual(
+          inOrder(top.rows),
+          inOrder(expected.slice(0, 100)),
+          type,
+        );
+        const appearances = await run({
+          statistic: "top-100-appearances",
+          ...query,
+        });
+        assert.equal(
+          appearances.rows.reduce((sum, row) => sum + Number(row.count), 0),
+          expected.length,
+          type,
+        );
+      }
+      const none = await run({
+        statistic: "top-100",
+        event: "333",
+        region: "Poland",
+        gender: "f",
+      });
+      assert.deepEqual([none.total, none.rows], [0, []]);
+    } finally {
+      await pool.query("DELETE FROM result_attempts WHERE result_id>=10000");
+      await pool.query("DELETE FROM results WHERE id>=10000");
+    }
+  },
+);
+
+test("the top-100 cutoff is read first and reaches the ranking as a parameter", async () => {
+  // As a subquery its value is unknown while MariaDB plans, and the ranking reads every
+  // result in the export instead of a range of the index.
+  for (const statistic of ["top-100", "top-100-appearances"])
+    for (const type of ["single", "average"]) {
+      const statements = [];
+      const pool = {
+        async query(sql, params) {
+          statements.push({ sql, params });
+          return [statements.length === 1 ? [{ value: 1234 }] : []];
+        },
+      };
+      await getStatistics(
+        pool,
+        parseStatisticsFilters(
+          { statistic, type, event: "333" },
+          fixtureOptions,
+        ),
+        fixtureOptions,
+      );
+      const [cutoff, ranking] = statements;
+      const column = type === "single" ? "r.best" : "r.average";
+      assert.match(cutoff.sql, /ORDER BY round_value LIMIT 100/);
+      assert.ok(!cutoff.params.includes(1234));
+      assert.ok(ranking.sql.includes(`${column}<=?`), `${statistic} ${type}`);
+      assert.doesNotMatch(ranking.sql, /LIMIT 100\)/);
+      assert.equal(
+        ranking.params.filter((value) => value === 1234).length,
+        type === "single" ? 2 : 1,
+      );
+    }
+});
+
+test("a stored view is keyed on the statement that prepares it as well", () => {
+  const filters = chunkFiltersFor(
+    parseStatisticsFilters({ statistic: "top-100" }, fixtureOptions),
+  );
+  const { sql, params, preparation } = buildStatisticsQuery(
+    filters,
+    fixtureOptions,
+  );
+  const hash = (...parts) =>
+    createHash("sha1")
+      .update(
+        JSON.stringify([fixtureOptions.export_timestamp, filters, ...parts]),
+      )
+      .digest("hex");
+  const key = storedChunkKey(filters, fixtureOptions);
+  assert.equal(key, hash(sql, params, preparation));
+  assert.notEqual(key, hash(sql, params));
+});
 
 test("statistics run with split materialization off, so MariaDB 10.5 groups the export once", async () => {
   const { pool, state } = fakeStatisticsPool();
