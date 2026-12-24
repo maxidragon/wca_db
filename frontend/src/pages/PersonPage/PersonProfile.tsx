@@ -131,7 +131,7 @@ export default function PersonProfileView({ profile }: { profile: PersonProfile 
         <StatTile
           label="Solves"
           value={String(totals.solves)}
-          hint={`${totals.attempts - totals.solves} DNF/DNS of ${totals.attempts} attempts`}
+          hint={`${totals.attempts - totals.solves} DNF of ${totals.attempts} attempts`}
         />
         <StatTile
           label="Medals"

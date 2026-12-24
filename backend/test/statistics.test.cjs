@@ -340,7 +340,7 @@ integration(
     const [live] = await pool.query(
       `SELECT r.competition_id, r.person_id, r.event_id, r.country_id,
               SUM(CASE WHEN a.value>0 THEN 1 ELSE 0 END) AS solves,
-              SUM(CASE WHEN a.value<>0 THEN 1 ELSE 0 END) AS attempts
+              SUM(CASE WHEN a.value NOT IN (0,-2) THEN 1 ELSE 0 END) AS attempts
        FROM results r LEFT JOIN result_attempts a ON a.result_id=r.id
        GROUP BY r.competition_id, r.person_id, r.event_id, r.country_id
        ORDER BY r.competition_id, r.person_id, r.event_id, r.country_id`,
@@ -521,7 +521,7 @@ integration(
   },
 );
 integration(
-  "solves count positive attempts; DNF/DNS count as attempts and zero slots do not",
+  "solves count positive attempts; a DNF counts as an attempt, a DNS and zero slots do not",
   async () => {
     const r = await run({
       statistic: "most-solves",
@@ -531,9 +531,9 @@ integration(
     const bob = r.rows.find((r) => r.person_id === "2025BBBB01"),
       dan = r.rows.find((r) => r.person_id === "2025DDDD01");
     assert.equal(Number(bob.solves), 3);
-    assert.equal(Number(bob.attempts), 5);
+    assert.equal(Number(bob.attempts), 4);
     assert.equal(Number(dan.solves), 0);
-    assert.equal(Number(dan.attempts), 2);
+    assert.equal(Number(dan.attempts), 1);
     const best = await run({ statistic: "most-solves-person-competition" });
     assert.equal(
       best.rows.filter((r) => r.person_id === "2025AAAA01").length,
