@@ -64,7 +64,12 @@ const DUAL = {
 const ROUNDS = [
   ["Old2025", "333", 1, "c", "a", { "2025ADAA01": five(1200), "2025BENB01": five(1300), "2024KIMK01": five(1400) }],
   ["First2026", "333", 1, "1", "a", { ...FIRST_ROUND, "2025ADAA01": [1000, 900, 1100, -1, 1000] }],
-  ["First2026", "333", 2, "f", "a", { ...FINAL, "2025ADAA01": [1000, 1010, 990, 1000, 1000] }],
+  // Not linked, so the place over all rounds (wrong here, as in a head-to-head final) is unused.
+  [
+    "First2026", "333", 2, "f", "a",
+    { ...FINAL, "2025ADAA01": [1000, 1010, 990, 1000, 1000] },
+    { places: { "2025ADAA01": 1, "2025BENB01": 4 } },
+  ],
   ["Second2026", "333", 1, "1", "a", { ...FIRST_ROUND, "2025ADAA01": five(1000) }],
   ["Second2026", "333", 2, "f", "a", { ...FINAL, "2025ADAA01": [800, 1200, 1200, 1200, -2] }],
   [

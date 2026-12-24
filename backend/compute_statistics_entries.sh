@@ -2,9 +2,9 @@
 set -euo pipefail
 
 # Builds the statistics' derived tables, statistics_entries, statistics_event_bests and
-# statistics_placings, for an existing database. update_database.sh builds them as part of an import, so a database that
-# has been imported since the tables existed never needs this; run it by hand for one that
-# has not.
+# statistics_places, for an existing database. update_database.sh builds them as part of an
+# import, so a database that has been imported since the tables existed never needs this;
+# run it by hand for one that has not.
 #
 # --if-missing builds each only when it is absent or empty, which is what a deploy wants: the
 # first deploy of a table backfills it, every later one costs a query per table.
@@ -49,4 +49,4 @@ build() {
 
 build statistics_entries statistics_entries.sql "statistics entries"
 build statistics_event_bests statistics_event_bests.sql "statistics event bests"
-build statistics_placings statistics_placings.sql "statistics placings"
+build statistics_places statistics_places.sql "statistics places"

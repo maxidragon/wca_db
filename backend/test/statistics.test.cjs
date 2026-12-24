@@ -8,7 +8,8 @@ const {
   getStatisticsOptions,
   getStatistics,
   createStatisticsService,
-  statisticsEntriesReady,
+  personTablesReady,
+  statisticsPlacesReady,
   statisticsTablesReady,
   chunkFiltersFor,
   storedChunkKey,
@@ -24,7 +25,7 @@ const buildStatisticsEntries = async (target) => {
   for (const name of [
     "statistics_entries.sql",
     "statistics_event_bests.sql",
-    "statistics_placings.sql",
+    "statistics_places.sql",
   ]) {
     const file = readFileSync(path.join(__dirname, "..", name), "utf8");
     for (const statement of file
@@ -98,7 +99,7 @@ test("the aggregation joins only the tables a filter or an output value reads", 
       Math.max(
         sql.indexOf("FROM results r"),
         sql.indexOf("FROM statistics_entries e"),
-        sql.indexOf("FROM statistics_placings r"),
+        sql.indexOf("FROM statistics_places r"),
       ),
       sql.indexOf("GROUP BY"),
     );
@@ -116,10 +117,10 @@ test("the aggregation joins only the tables a filter or an output value reads", 
   assert.match(attendance, /JOIN persons p ON p\.wca_id=s\.person_id/);
   assert.match(attendance, /JOIN countries pc ON pc\.id=p\.country_id/);
   // Statistics that need a result column the entries do not carry read results, or the
-  // slice of it they can use: medals read only the results placed first to fourth.
-  assert.match(build({ statistic: "medal-collection" }), /FROM statistics_placings r/);
-  assert.match(build({ statistic: "most-pos" }), /FROM statistics_placings r/);
-  assert.match(build({ statistic: "best-podiums" }), /FROM results r/);
+  // slice of it they can use: medals and podiums read only the results placed first to fourth.
+  assert.match(build({ statistic: "medal-collection" }), /FROM statistics_places r/);
+  assert.match(build({ statistic: "most-pos" }), /FROM statistics_places r/);
+  assert.match(build({ statistic: "best-podiums" }), /FROM statistics_places r/);
   for (const table of ["persons", "countries", "competitions"])
     assert.ok(
       !scan(build({ statistic: "medal-collection" })).includes(`JOIN ${table}`),
@@ -169,7 +170,9 @@ before(async () => {
     "CREATE TABLE events (id VARCHAR(10) PRIMARY KEY,name VARCHAR(50),`rank` INT)",
     "CREATE TABLE persons (wca_id VARCHAR(10),sub_id INT,name VARCHAR(40),country_id VARCHAR(30),gender CHAR(1),PRIMARY KEY(wca_id,sub_id))",
     "CREATE TABLE competitions (id VARCHAR(40) PRIMARY KEY,name VARCHAR(50),country_id VARCHAR(30),start_date DATE,end_date DATE)",
-    "CREATE TABLE results (id INT PRIMARY KEY,person_id VARCHAR(10),country_id VARCHAR(30),competition_id VARCHAR(40),event_id VARCHAR(10),round_type_id VARCHAR(2),pos INT,best INT,average INT,regional_single_record VARCHAR(5),regional_average_record VARCHAR(5))",
+    "CREATE TABLE results (id INT PRIMARY KEY,person_id VARCHAR(10),country_id VARCHAR(30),competition_id VARCHAR(40),event_id VARCHAR(10),round_type_id VARCHAR(2),pos INT,best INT,average INT,regional_single_record VARCHAR(5),regional_average_record VARCHAR(5),round_id INT,format_id CHAR(1),global_pos INT)",
+    "CREATE TABLE rounds (id INT PRIMARY KEY,number INT,linked_round_id INT)",
+    "INSERT INTO rounds VALUES (1,1,NULL)",
     "CREATE TABLE result_attempts (result_id INT,attempt_number INT,value INT,PRIMARY KEY(result_id,attempt_number))",
     "CREATE TABLE ranks_single (person_id VARCHAR(10),event_id VARCHAR(10),best INT,world_rank INT,continent_rank INT,country_rank INT,PRIMARY KEY(person_id,event_id))",
     "CREATE TABLE ranks_average LIKE ranks_single",
@@ -183,6 +186,7 @@ before(async () => {
   ])
     await pool.query(sql);
   let id = 0;
+  // The place over linked rounds must not be read where there are none, so it is never right.
   const add = async (
     person,
     comp,
@@ -201,7 +205,7 @@ before(async () => {
       [person],
     );
     const successes = values.filter((v) => v > 0);
-    await pool.query("INSERT INTO results VALUES (?,?,?,?,?,?,?,?,?,?,?)", [
+    await pool.query("INSERT INTO results VALUES (?,?,?,?,?,?,?,?,?,?,?,1,'a',99)", [
       resultId,
       person,
       country || p[0].country_id,
@@ -355,7 +359,7 @@ integration(
     );
     // A result with no attempt rows is still attendance, so it must survive the summary.
     await pool.query(
-      "INSERT INTO results VALUES (9001,'2025AAAA01','China','China2026','222','f',1,100,-1,'','')",
+      "INSERT INTO results VALUES (9001,'2025AAAA01','China','China2026','222','f',1,100,-1,'','',1,'a',1)",
     );
     try {
       await buildStatisticsEntries(pool);
@@ -373,40 +377,42 @@ integration(
       await pool.query("DELETE FROM results WHERE id=9001");
       await buildStatisticsEntries(pool);
     }
-    assert.equal(await statisticsEntriesReady(pool), true);
+    assert.equal(await personTablesReady(pool), true);
     await pool.query(
       "RENAME TABLE statistics_entries TO statistics_entries_absent",
     );
     try {
-      assert.equal(await statisticsEntriesReady(pool), false);
+      assert.equal(await personTablesReady(pool), false);
+      assert.equal(await statisticsPlacesReady(pool), true);
     } finally {
       await pool.query(
         "RENAME TABLE statistics_entries_absent TO statistics_entries",
       );
     }
     // The event bests come from the same script and are reported the same way, but only to
-    // the statistics: the person page reads the entries alone.
+    // the statistics: the person page reads the entries and the places.
     assert.equal(await statisticsTablesReady(pool), true);
     await pool.query(
       "RENAME TABLE statistics_event_bests TO statistics_event_bests_absent",
     );
     try {
       assert.equal(await statisticsTablesReady(pool), false);
-      assert.equal(await statisticsEntriesReady(pool), true);
+      assert.equal(await personTablesReady(pool), true);
     } finally {
       await pool.query(
         "RENAME TABLE statistics_event_bests_absent TO statistics_event_bests",
       );
     }
     await pool.query(
-      "RENAME TABLE statistics_placings TO statistics_placings_absent",
+      "RENAME TABLE statistics_places TO statistics_places_absent",
     );
     try {
       assert.equal(await statisticsTablesReady(pool), false);
-      assert.equal(await statisticsEntriesReady(pool), true);
+      assert.equal(await personTablesReady(pool), false);
+      assert.equal(await statisticsPlacesReady(pool), false);
     } finally {
       await pool.query(
-        "RENAME TABLE statistics_placings_absent TO statistics_placings",
+        "RENAME TABLE statistics_places_absent TO statistics_places",
       );
     }
     assert.equal(await statisticsTablesReady(pool), true);
@@ -628,6 +634,71 @@ integration(
       await pool.query(
         "DELETE FROM result_attempts WHERE result_id=1 AND attempt_number>5",
       );
+    }
+  },
+);
+integration(
+  "a linked final is one final, placed over all its rounds by the better result",
+  async () => {
+    await pool.query(
+      "INSERT INTO competitions VALUES ('Linked2026','Linked Open 2026','Poland','2026-04-01','2026-04-01')",
+    );
+    await pool.query("INSERT INTO rounds VALUES (11,1,7),(12,2,7)");
+    // Bob wins it in the first round and skips the second, whose winner is second overall.
+    // Cara solves nothing in the second round, so only her first one counts.
+    const linked = [
+      ["2025BBBB01", 11, 1, 55, 60, 1],
+      ["2025AAAA01", 11, 2, 50, 65, 2],
+      ["2025CCCC01", 11, 3, 65, 70, 4],
+      ["2025DDDD01", 11, 4, 75, 80, 5],
+      ["2025EEEE01", 11, 5, 85, 90, 3],
+      ["2025AAAA01", 12, 1, 58, 62, 2],
+      ["2025EEEE01", 12, 2, 59, 64, 3],
+      ["2025CCCC01", 12, 3, -1, -1, 4],
+    ].map(([person, round, pos, best, average, overall], index) => [
+      9100 + index, person, "China", "Linked2026", "222", round === 11 ? "1" : "f",
+      pos, best, average, "", "", round, "a", overall,
+    ]);
+    await pool.query("INSERT INTO results VALUES ?", [linked]);
+    try {
+      await buildStatisticsEntries(pool);
+      const [places] = await pool.query(
+        "SELECT person_id, round_type_id, pos, best, average FROM statistics_places WHERE competition_id='Linked2026' ORDER BY pos",
+      );
+      assert.deepEqual(places.map((row) => Object.values(row)), [
+        ["2025BBBB01", "f", 1, 55, 60],
+        ["2025AAAA01", "f", 2, 58, 62],
+        ["2025EEEE01", "f", 3, 59, 64],
+        ["2025CCCC01", "f", 4, 65, 70],
+      ]);
+
+      const filters = { events: "222", year: "2026" };
+      const medals = await run({ statistic: "medal-collection", ...filters });
+      assert.deepEqual(
+        medals.rows.map((r) => [r.person_id, Number(r.gold), Number(r.silver), Number(r.bronze)]).sort(),
+        [
+          ["2025AAAA01", 0, 1, 0],
+          ["2025BBBB01", 1, 0, 0],
+          ["2025EEEE01", 0, 0, 1],
+        ],
+      );
+      const seconds = await run({ statistic: "most-pos", pos: "2", ...filters });
+      assert.deepEqual(
+        seconds.rows.map((r) => [r.person_id, Number(r.count)]),
+        [["2025AAAA01", 1]],
+      );
+      const [podium] = (await run({ statistic: "best-podiums", event: "222" })).rows;
+      assert.equal(Number(podium.value), 60 + 62 + 64);
+
+      const listed = async (statistic) =>
+        (await run({ statistic, event: "222" })).rows.map((r) => r.person_id).sort();
+      assert.deepEqual(await listed("uncrowned-kings"), ["2025CCCC01", "2025DDDD01", "2025EEEE01"]);
+      assert.deepEqual(await listed("podium-missers"), ["2025CCCC01", "2025DDDD01"]);
+    } finally {
+      await pool.query("DELETE FROM results WHERE competition_id='Linked2026'");
+      await pool.query("DELETE FROM competitions WHERE id='Linked2026'");
+      await pool.query("DELETE FROM rounds WHERE linked_round_id=7");
+      await buildStatisticsEntries(pool);
     }
   },
 );
@@ -989,6 +1060,9 @@ integration(
         best + 200,
         "",
         "",
+        1,
+        "a",
+        99,
       ]);
       for (let slot = 1; slot <= 5; slot++)
         attempts.push([id, slot, best + (slot - 1) * 100]);

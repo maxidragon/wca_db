@@ -141,10 +141,13 @@ interface EntryTotalsRow extends RowDataPacket {
   attempts: string | null;
 }
 
-interface ResultTotalsRow extends RowDataPacket {
+interface MedalTotalsRow extends RowDataPacket {
   gold: string;
   silver: string;
   bronze: string;
+}
+
+interface ResultTotalsRow extends RowDataPacket {
   world_records: string;
   continental_records: string;
   national_records: string;
@@ -424,6 +427,7 @@ export async function getPersonProfile(
     organized,
     competitors,
     [[entryTotals]],
+    [[medalTotals]],
     [[resultTotals]],
   ] = await Promise.all([
     getPersonalBests(pool, wcaId),
@@ -437,13 +441,17 @@ export async function getPersonProfile(
        FROM statistics_entries WHERE person_id = ?`,
       [wcaId],
     ),
+    // A linked final is one final there, with the place over all its rounds.
+    pool.query<MedalTotalsRow[]>(
+      `SELECT SUM(pos = 1) AS gold, SUM(pos = 2) AS silver, SUM(pos = 3) AS bronze
+       FROM statistics_places
+       WHERE person_id = ? AND round_type_id IN ('c','f') AND best > 0`,
+      [wcaId],
+    ),
     // A record marker is 'WR', 'NR' or one of the six continental ones, and a result can
     // carry one for its single and one for its average, so the two columns are summed.
     pool.query<ResultTotalsRow[]>(
-      `SELECT SUM(r.round_type_id IN ('c','f') AND r.best > 0 AND r.pos = 1) AS gold,
-              SUM(r.round_type_id IN ('c','f') AND r.best > 0 AND r.pos = 2) AS silver,
-              SUM(r.round_type_id IN ('c','f') AND r.best > 0 AND r.pos = 3) AS bronze,
-              SUM(COALESCE(r.regional_single_record,'') = 'WR')
+      `SELECT SUM(COALESCE(r.regional_single_record,'') = 'WR')
                 + SUM(COALESCE(r.regional_average_record,'') = 'WR') AS world_records,
               SUM(COALESCE(r.regional_single_record,'') NOT IN ('','WR','NR'))
                 + SUM(COALESCE(r.regional_average_record,'') NOT IN ('','WR','NR'))
@@ -483,9 +491,9 @@ export async function getPersonProfile(
       first_competition_date:
         competitions[competitions.length - 1]?.start_date ?? null,
       last_competition_date: competitions[0]?.start_date ?? null,
-      gold: Number(resultTotals.gold ?? 0),
-      silver: Number(resultTotals.silver ?? 0),
-      bronze: Number(resultTotals.bronze ?? 0),
+      gold: Number(medalTotals.gold ?? 0),
+      silver: Number(medalTotals.silver ?? 0),
+      bronze: Number(medalTotals.bronze ?? 0),
       world_records: Number(resultTotals.world_records ?? 0),
       continental_records: Number(resultTotals.continental_records ?? 0),
       national_records: Number(resultTotals.national_records ?? 0),

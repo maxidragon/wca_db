@@ -30,7 +30,8 @@ import {
 import {
   createStatisticsService,
   StatisticsInputError,
-  statisticsEntriesReady,
+  personTablesReady,
+  statisticsPlacesReady,
   statisticsTablesReady,
 } from "./statistics";
 import { createWrappedApp } from "./wrapped/endpoint";
@@ -214,6 +215,12 @@ app.get("/api/competitions-together", ensureAuthenticated, async (req: Request, 
     return res.status(400).json({ error: "Invalid WCA ID format (expected e.g. 2009ZEMD01)" });
   }
 
+  if (!(await statisticsPlacesReady(pool))) {
+    return res.status(503).json({
+      error: "Statistics places not yet computed. Run backend/compute_statistics_entries.sh.",
+    });
+  }
+
   try {
     const [persons] = await pool.query<RowDataPacket[]>(
       "SELECT wca_id, name FROM persons WHERE wca_id IN (?, ?) AND sub_id = 1",
@@ -292,9 +299,9 @@ app.get("/api/person", ensureAuthenticated, async (req: Request, res: Response) 
     return res.status(400).json({ error: "Invalid WCA ID format (expected e.g. 2009ZEMD01)" });
   }
 
-  if (!(await statisticsEntriesReady(pool))) {
+  if (!(await personTablesReady(pool))) {
     return res.status(503).json({
-      error: "Statistics entries not yet computed. Run backend/compute_statistics_entries.sh.",
+      error: "Statistics tables not yet computed. Run backend/compute_statistics_entries.sh.",
     });
   }
 

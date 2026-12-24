@@ -312,7 +312,8 @@ export async function loadYearResults(
       person.push(personIndex.get(row.person_id)!);
       round.push(rounds.length - 1);
       pos.push(row.pos);
-      overallPlace.push(row.global_pos);
+      // Only linked rounds: in finals decided head to head global_pos follows the times.
+      overallPlace.push(row.linked_round_id === null ? row.pos : row.global_pos);
       best.push(row.best);
       average.push(row.average);
       attemptStart.push(attempts.length);
@@ -337,7 +338,7 @@ export async function loadYearResults(
   };
 }
 
-/** See `YearResults.finalPlace`. `overallPlace` is the place over all linked rounds. */
+/** See `YearResults.finalPlace`. `overallPlace` is the place over all linked rounds, or in the one round. */
 export function finalPlacesOf(
   rounds: Round[],
   person: Int32Array,
