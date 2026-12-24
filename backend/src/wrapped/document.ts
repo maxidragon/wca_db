@@ -6,6 +6,7 @@ import { Improvement, Records, Season, Staffed, Stop, WrappedDocument } from "./
 import { nationalsOf } from "./nationals";
 import { createMisses } from "./rounds";
 import { attendeesOf, createPeople } from "./people";
+import { isNewPlace, Place } from "./places";
 import { createRanks } from "./ranks";
 import { createSolveCounts } from "./solve_counts";
 import {
@@ -22,8 +23,6 @@ import {
 import { barrierBroken, dayNumber, distanceKm, isTimed, longestRun, Point } from "./stats";
 
 const FEWEST_COMPETITIONS_IN_RUN = 3;
-/** The export spells one city in several ways, so a new place is told by distance. */
-const NEW_PLACE_KM = 10;
 const SHORTEST_BREAK_DAYS = 28;
 
 export interface WrappedBuilder {
@@ -187,12 +186,12 @@ function stopsOf(
   { visited, earlier, records, attendees }: StopContext
 ): Stop[] {
   const { competitions, results, events } = input;
-  const places: Point[] = [];
+  const places: Place[] = [];
   const countries = new Set<string>();
   const remember = (index: number) => {
-    const { point, countryId } = competitions[index];
+    const { city, point, countryId } = competitions[index];
     if (!point) return;
-    places.push(point);
+    places.push({ city, point });
     countries.add(countryId);
   };
   earlier.forEach(remember);
@@ -209,8 +208,8 @@ function stopsOf(
 
   return visited.map((index, i) => {
     const { point, countryId, ...competition } = competitions[index];
-    const isNewPlace = !!point && places.every((place) => distanceKm(place, point) > NEW_PLACE_KM);
-    const isNewCountry = !!point && !countries.has(countryId);
+    const newPlace = !!point && isNewPlace({ city: competition.city, point }, places);
+    const newCountry = !!point && !countries.has(countryId);
     remember(index);
     const final = finals[i];
     return {
@@ -223,8 +222,8 @@ function stopsOf(
       end: competition.end,
       lat: point?.lat ?? null,
       lon: point?.lon ?? null,
-      new_place: isNewPlace,
-      new_country: isNewCountry,
+      new_place: newPlace,
+      new_country: newCountry,
       competitors: attendees.start[index + 1] - attendees.start[index],
       records: records[i],
       final: final && { event: events[final.event], place: final.place },
