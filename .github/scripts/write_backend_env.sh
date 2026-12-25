@@ -8,8 +8,8 @@
 # backslash inside one, so those are refused. JWT_SECRET falls back to a default written in
 # the source, which would let anyone sign a login token, so the script fails without it.
 # Every other setting may be unset, which keeps the code's default; an unset SERVICE_TOKEN
-# leaves the service token disabled, and an unset IMPORT_HEALTHCHECK_URL sends the import no
-# pings.
+# leaves the service token disabled, an unset IMPORT_HEALTHCHECK_URL sends the import no
+# pings, and an unset WRAPPED_USAGE_WCA_ID shows the usage of Wrapped to nobody.
 #
 # The file is written beside its target with mode 600 and moved into place, so a reader
 # never sees half of it.
@@ -19,7 +19,7 @@ SETTINGS=(
   PORT FRONTEND_ORIGIN JWT_SECRET SERVICE_TOKEN
   DB_HOST DB_USER DB_PASS DB_NAME QUERY_DB_USER QUERY_DB_PASS
   WCA_CLIENT_ID WCA_CLIENT_SECRET STATISTICS_MEMORY_MB
-  IMPORT_HEALTHCHECK_URL
+  IMPORT_HEALTHCHECK_URL WRAPPED_USAGE_DB WRAPPED_USAGE_WCA_ID
 )
 
 if [ "$#" -ne 1 ] || [ -z "$1" ]; then

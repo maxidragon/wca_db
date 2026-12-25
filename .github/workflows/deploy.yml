@@ -17,6 +17,7 @@
 #               lazy chunks the new release no longer has
 #   .previous              the same path as text, for the rollback
 #   .env                   written from the environment's secrets on each deploy
+#   wrapped_usage.sqlite   the opens of Wrapped, written by the service
 #
 # `current` is a symlink swapped in one operation, so neither the web server nor the service
 # ever sees a half-copied release, and a failed health check swaps it back.
@@ -122,6 +123,9 @@ jobs:
           WCA_CLIENT_SECRET: ${{ secrets.WCA_CLIENT_SECRET }}
           STATISTICS_MEMORY_MB: ${{ secrets.STATISTICS_MEMORY_MB }}
           IMPORT_HEALTHCHECK_URL: ${{ secrets.IMPORT_HEALTHCHECK_URL }}
+          # Beside the releases, so it outlives them.
+          WRAPPED_USAGE_DB: ${{ secrets.APP_DIR }}/wrapped_usage.sqlite
+          WRAPPED_USAGE_WCA_ID: ${{ secrets.WRAPPED_USAGE_WCA_ID }}
 
       - name: Build backend
         run: npm run build

@@ -36,6 +36,7 @@ import {
   statisticsTablesReady,
 } from "./statistics";
 import { createWrappedApp } from "./wrapped/endpoint";
+import { countOpens, ensureUsageViewer, getUsage, usageStoreFromEnv } from "./wrapped_usage";
 import {
   createUpcomingCompetitionsService,
   UpcomingCompetitionsInputError,
@@ -56,8 +57,9 @@ const pool = mysql.createPool({ ...database, connectionLimit: 10 });
 // Of its own, so that long statistics queries and public visitors never wait for each other.
 const wrappedPool = mysql.createPool({ ...database, connectionLimit: 4 });
 
+const usageStore = usageStoreFromEnv();
 // Before the CORS below, which lets in only the frontend.
-app.use("/api/wrapped", createWrappedApp(wrappedPool));
+app.use("/api/wrapped", countOpens(usageStore), createWrappedApp(wrappedPool));
 
 app.use(
   cors({
@@ -640,6 +642,8 @@ app.post(
     }
   }
 );
+
+app.get("/api/wrapped-usage", ensureAuthenticated, ensureUsageViewer, getUsage(usageStore));
 
 app.listen(PORT, () => {
   console.log(`Backend listening on port ${PORT}`);

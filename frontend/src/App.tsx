@@ -13,6 +13,7 @@ import NemesesPage from "./pages/NemesesPage/NemesesPage";
 import WhatPlacePage from "./pages/WhatPlacePage/WhatPlacePage";
 import QualificationsPage from "./pages/QualificationsPage/QualificationsPage";
 import UpcomingCompetitionsPage from "./pages/UpcomingCompetitionsPage/UpcomingCompetitionsPage";
+import WrappedUsagePage from "./pages/WrappedUsagePage/WrappedUsagePage";
 import Navbar, { type NavbarUserInfo } from "./components/Navbar/Navbar";
 import { FaGithub } from "react-icons/fa";
 import { getMetadata } from "./utils/utils";
@@ -211,6 +212,12 @@ function App() {
           <Route path="/statistics" element={(
             <ProtectedPage token={token} onLogin={handleWcaLogin}>
               <StatisticsPage />
+            </ProtectedPage>
+          )} />
+          {/* Not in the navbar: it is for one account, and only the backend knows which. */}
+          <Route path="/wrapped-usage" element={(
+            <ProtectedPage token={token} onLogin={handleWcaLogin}>
+              <WrappedUsagePage />
             </ProtectedPage>
           )} />
           <Route path="/auth/login" element={<p>Logging in...</p>} />

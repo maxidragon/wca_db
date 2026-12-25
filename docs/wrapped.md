@@ -1,6 +1,6 @@
 # Wrapped
 
-One competitor's year as one JSON document, for a separate app that shows it. There is no page for it here.
+One competitor's year as one JSON document, for a separate app that shows it. The only page here is the one that says [how much it is used](#usage).
 
 `GET /api/wrapped/:personId/:year` needs no login: everything in it comes from the public results export. Both routes here answer any site, so they are an Express app of their own, mounted before the global CORS in `index.ts`.
 
@@ -15,6 +15,30 @@ One competitor's year as one JSON document, for a separate app that shows it. Th
 ## The login
 
 `POST /api/wrapped/login` takes `{ "code", "redirectUri" }` from the WCA login and answers `{ "token", "userInfo" }`, as `/auth/wca/login` does. It only tells the app who is reading, so that it can open their year. The token opens nothing: every route that needs a login refuses it, because the app is served from another site. The app uses the same WCA OAuth application, so its address has to be one of the redirect addresses of that application. `/auth/wca/login` takes only codes issued for `/auth/login`, so the app must not use that path.
+
+## Usage
+
+`/wrapped-usage` shows how many different competitors had their year opened: today, this hour, in total, by hour, by day and by the year opened. It reads `GET /api/wrapped-usage?time_zone=Europe/Warsaw` again every 15 seconds while the page is visible. Days begin at midnight in the time zone asked for, UTC without one.
+
+| Setting | |
+|---|---|
+| `WRAPPED_USAGE_DB` | The SQLite file with the counts, created when it is missing. The deploy puts it beside the releases. Unset or unusable, years still open, nothing is counted and the endpoint answers 503. |
+| `WRAPPED_USAGE_WCA_ID` | The one account that may see the counts. Everybody else gets a 403, the service token too, and so does everybody while it is unset. The page is not in the navbar, because the frontend does not know whose it is. |
+
+- **An open** is a `GET` of a year answered with 200 or 304. A browser keeps a year for ten minutes, so opening it again within them is not seen.
+- **Only the hour, the WCA ID and the year** are stored, with the number of opens. No address or anything else about the visitor is. The number of competitors is therefore not the number of visitors: somebody looking at five friends counts as five. Anybody can also open years with a script, up to the limit per address.
+- **A file of its own**, because an import replaces every table of the main database, and the Query Tool lets everybody who is logged in read that one.
+- **The counter stands before the wrapped app** (`backend/src/wrapped_usage.ts`), not under `wrapped/`, where any change makes the next deploy compute every year again.
+- It needs Node 22.13 or newer, for `node:sqlite`.
+
+### Opens from before the counter
+
+`import_wrapped_usage.js` adds them from the web server's access logs in the "combined" format, read on standard input. Run it as the user the backend runs as, or the backend may not be able to write to the file afterwards, and only once the backend has started with `WRAPPED_USAGE_DB` set. It takes only opens from before that start, so nothing is counted twice, and it can be repeated.
+
+```sh
+sudo sh -c 'zcat -f /var/log/nginx/access.log*' |
+  sudo -u <service user> sh -c 'set -a; . <app dir>/.env; node <app dir>/current/backend/dist/import_wrapped_usage.js'
+```
 
 ## Changing the format
 
