@@ -9,6 +9,7 @@ import { getChain, competitionsTogether, podiumsTogether, staffedTogether } from
 import { createAchievementsService, searchCompetitions } from "./achievements";
 import { bestEverRanksReady, getBestEverRanks } from "./best_ever_ranks";
 import { getPersonProfile, getPersonResults } from "./person";
+import { CompareInputError, getComparison, parseCompareQuery } from "./compare";
 import { getNemeses, NEMESIS_REGIONS, type NemesisRegion } from "./nemeses";
 import { getWhatPlace, RESULT_TYPES, type ResultType } from "./what_place";
 import {
@@ -334,6 +335,26 @@ app.get("/api/person/results", ensureAuthenticated, async (req: Request, res: Re
     res.json({ results });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/compare", ensureAuthenticated, async (req: Request, res: Response) => {
+  try {
+    const input = parseCompareQuery(req.query as Record<string, unknown>);
+    if (!(await personTablesReady(pool))) {
+      return res.status(503).json({
+        error: "Statistics tables not yet computed. Run backend/compute_statistics_entries.sh.",
+      });
+    }
+    const comparison = await getComparison(pool, input);
+    if ("missing" in comparison) {
+      return res.status(404).json({ error: `WCA ID not found: ${comparison.missing.join(", ")}` });
+    }
+    res.json(comparison);
+  } catch (err: unknown) {
+    if (err instanceof CompareInputError) return res.status(400).json({ error: err.message });
+    console.error("Compare query failed", err);
+    res.status(500).json({ error: "Could not compare the competitors" });
   }
 });
 

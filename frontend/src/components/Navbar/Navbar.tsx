@@ -12,7 +12,7 @@ interface NavGroup {
   items: NavItem[];
 }
 
-// Tools about one or two competitors, and tools about one competition, each share a menu, so
+// Tools about competitors, and tools about one competition, each share a menu, so
 // the bar keeps to one line of short labels however many tools there are.
 const NAV_ENTRIES: (NavItem | NavGroup)[] = [
   { label: "Query Tool", to: "/" },
@@ -21,6 +21,7 @@ const NAV_ENTRIES: (NavItem | NavGroup)[] = [
     label: "Competitors",
     items: [
       { label: "Person", to: "/person" },
+      { label: "Compare", to: "/compare" },
       { label: "Nemeses", to: "/nemeses" },
       { label: "Relations", to: "/relations" },
       { label: "Competitions Together", to: "/competitions-together" },
