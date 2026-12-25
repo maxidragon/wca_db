@@ -141,3 +141,8 @@ vite.config.ts.timestamp-*
 .vite/
 
 tmp/
+
+# The opens of Wrapped, with SQLite's own files beside it
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
