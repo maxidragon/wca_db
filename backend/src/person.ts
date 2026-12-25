@@ -128,12 +128,15 @@ interface CompetitionRow extends RowDataPacket {
   attempts: string;
 }
 
-interface PersonResultRow extends RowDataPacket {
+/** What personal records are counted from: one result's event, single and average. */
+export interface PersonBests {
   competition_id: string;
   event_id: string;
   best: number;
   average: number;
 }
+
+interface PersonResultRow extends RowDataPacket, PersonBests {}
 
 interface EntryTotalsRow extends RowDataPacket {
   events: number;
@@ -201,7 +204,7 @@ function rankedResult(
   };
 }
 
-async function getPersonalBests(pool: Pool, wcaId: string): Promise<PersonalBest[]> {
+export async function getPersonalBests(pool: Pool, wcaId: string): Promise<PersonalBest[]> {
   const [rows] = await pool.query<PersonalBestRow[]>(
     `SELECT e.id AS event_id, e.name AS event_name,
             s.best AS single, s.world_rank AS single_world_rank,
@@ -239,11 +242,11 @@ async function getPersonalBests(pool: Pool, wcaId: string): Promise<PersonalBest
  * the first result counting as a record of its own. Each event and kind counts once per
  * competition, however many rounds improved on it.
  */
-function countPersonalRecords(
+export function countPersonalRecords(
   competitionIds: string[],
-  results: PersonResultRow[],
+  results: PersonBests[],
 ): Map<string, number> {
-  const resultsByCompetition = new Map<string, PersonResultRow[]>();
+  const resultsByCompetition = new Map<string, PersonBests[]>();
   for (const result of results) {
     const group = resultsByCompetition.get(result.competition_id);
     if (group) group.push(result);
@@ -276,8 +279,10 @@ function countPersonalRecords(
   return records;
 }
 
-/** The most competitions in a row, oldest first, that each set a personal record. */
-function longestPersonalRecordStreak(competitions: PersonCompetition[]): number {
+/** The most competitions in a row that each set a personal record, from a newest-first list. */
+export function longestPersonalRecordStreak(
+  competitions: Pick<PersonCompetition, "personal_records">[],
+): number {
   let longest = 0;
   let current = 0;
   for (const competition of [...competitions].reverse()) {
@@ -351,7 +356,7 @@ async function getCompetitions(pool: Pool, wcaId: string): Promise<PersonCompeti
  * the WCA account linked to the WCA ID, not from results, so they exist long before the
  * competition is held: cancelled ones and those yet to start do not count.
  */
-async function getStaffedCompetitions(
+export async function getStaffedCompetitions(
   pool: Pool,
   role: keyof typeof STAFF_ASSIGNMENTS,
   wcaId: string,

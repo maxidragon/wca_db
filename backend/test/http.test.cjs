@@ -78,3 +78,11 @@ test("a repeated or nested query parameter leaves the backend running", async ()
   const response = await fetch(`${base}/api/person?wca_id=bad`, { headers: { authorization } });
   assert.equal(response.status, 400);
 });
+
+test("comparing competitors rejects malformed input before any query runs", async () => {
+  for (const query of ["", "ids=2025AAAA01", "ids=2025AAAA01&ids=2025BBBB01", "ids=2025AAAA01,2025BBBB01&from=x"]) {
+    const response = await fetch(`${base}/api/compare?${query}`, { headers: { authorization } });
+    assert.equal(response.status, 400, query);
+  }
+  assert.equal((await fetch(`${base}/api/compare?ids=2025AAAA01,2025BBBB01`)).status, 401);
+});

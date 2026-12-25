@@ -8,6 +8,7 @@ import AchievementsPage from "./pages/AchievementsPage/AchievementsPage";
 import BestEverRanksPage from "./pages/BestEverRanksPage/BestEverRanksPage";
 import StatisticsPage from "./pages/StatisticsPage/StatisticsPage";
 import PersonPage from "./pages/PersonPage/PersonPage";
+import ComparePage from "./pages/ComparePage/ComparePage";
 import NemesesPage from "./pages/NemesesPage/NemesesPage";
 import WhatPlacePage from "./pages/WhatPlacePage/WhatPlacePage";
 import QualificationsPage from "./pages/QualificationsPage/QualificationsPage";
@@ -180,6 +181,11 @@ function App() {
           <Route path="/person" element={(
             <ProtectedPage token={token} onLogin={handleWcaLogin}>
               <PersonPage />
+            </ProtectedPage>
+          )} />
+          <Route path="/compare" element={(
+            <ProtectedPage token={token} onLogin={handleWcaLogin}>
+              <ComparePage />
             </ProtectedPage>
           )} />
           <Route path="/nemeses" element={(

@@ -82,7 +82,7 @@ const MAX_LIMIT_FILTER = 100000;
 const MAX_RADIUS_KM = 20038;
 const DECIMAL_RE = /^-?\d{1,3}(\.\d+)?$/;
 
-function isValidDate(value: string): boolean {
+export function isValidDate(value: string): boolean {
   if (!DATE_RE.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
@@ -466,7 +466,7 @@ export async function loadUpcomingCompetitions(pool: Pool, today: string): Promi
   }));
 }
 
-function championshipName(row: RowDataPacket): string {
+export function championshipName(row: RowDataPacket): string {
   if (row.type === "world") return "World";
   if (row.continent_name) return row.continent_name;
   if (row.country_name) return row.country_name;

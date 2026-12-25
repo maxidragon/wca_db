@@ -12,6 +12,8 @@ Tools for querying and exploring the WCA developer database export: a SQL consol
 
 **Person** (`/person`): one competitor at a glance. It shows personal bests with world, continental and national ranks, every result they have, grouped by event or by competition, every competition they have results from, every competition they have delegated or organized, who they compete with most, where they compete, and counts of competitions, solves, medals, records and their longest PR streak. [Details](docs/person.md)
 
+**Compare** (`/compare`): two to six competitors side by side: who placed higher in the rounds they met in, medals, rounds won, championship titles, records and personal bests, over whole careers or a timeframe, and optionally in one event. [Details](docs/compare.md)
+
 **Nemeses** (`/nemeses`): everyone who ranks better than a competitor in every event they hold a rank in. This is the definition [Nemesizer](https://www.nemesizer.com/) uses. The list can be narrowed to the competitor's continent or country. [Details](docs/nemeses.md)
 
 **Relations** (`/relations`): the shortest chain of competitors linking two people, where each step is two people who competed at the same competition. Each link lists the competitions the pair shared. Competitions held across several locations at once do not link people, because their competitors never met. This covers multi-location Fewest Moves competitions and those under a multi-country region. [Details](docs/relations.md)
