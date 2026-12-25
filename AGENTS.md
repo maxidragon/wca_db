@@ -57,7 +57,7 @@ Derived data the features depend on:
 | `wrapped` | the import (needs `npm run build` first), or `compute_wrapped.sh [--if-outdated] [database]`; deploy runs `--if-outdated`, which also rebuilds it after a change to its code | `GET /api/wrapped/:personId/:year` | 503 |
 | `statistics_defaults` | the import (needs `npm run build` first), or `compute_statistics_defaults.sh [database]`; deploy runs it too, and it only computes what is missing | Statistics (each statistic's default view) | the statistic runs live |
 
-The opens of Wrapped are the one thing here that no import can bring back. They are in an SQLite file outside the database (`WRAPPED_USAGE_DB`, see [docs/wrapped.md](docs/wrapped.md#usage)).
+The opens of Wrapped are the one thing here that no import can bring back. They are in an SQLite file outside the database (`WRAPPED_USAGE_DB`, see [docs/wrapped.md](docs/wrapped.md#usage)), which is backed up every night by a job outside this repository.
 
 Every derived table is built in the staging database before the swap, so it matches the export it was computed from and is never missing from the live database. The swap is a single `RENAME` of every table, and the rebuild scripts build a `_new` table and rename it into place, so a manual rerun never empties a live table either. Keep new derived tables to the same pattern. Deploys do not import. A new derived table or index therefore needs an idempotent step in `.github/workflows/deploy.yml`, so a database imported before it existed still works. Follow the existing `--if-missing` pattern.
 

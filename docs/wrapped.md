@@ -29,6 +29,7 @@ One competitor's year as one JSON document, for a separate app that shows it. Th
 - **Only the hour, the WCA ID and the year** are stored, with the number of opens. No address or anything else about the visitor is. The number of competitors is therefore not the number of visitors: somebody looking at five friends counts as five. Anybody can also open years with a script, up to the limit per address.
 - **A file of its own**, because an import replaces every table of the main database, and the Query Tool lets everybody who is logged in read that one.
 - **The counter stands before the wrapped app** (`backend/src/wrapped_usage.ts`), not under `wrapped/`, where any change makes the next deploy compute every year again.
+- **The backup** runs outside this repository. The deploy only writes its settings to `backup.env` beside `.env`, from the `R2_*`, `BACKUP_AGE_RECIPIENT` and `BACKUP_HEALTHCHECK_URL` secrets, and skips it with a warning while `R2_BUCKET` is unset. Copy the file with `VACUUM INTO`, never with `cp`: the latest opens are in the `-wal` file beside it.
 - It needs Node 22.13 or newer, for `node:sqlite`.
 
 ### Opens from before the counter

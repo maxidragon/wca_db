@@ -16,7 +16,7 @@
 #   previous -> the release before it, so a tab opened before a deploy can still load
 #               lazy chunks the new release no longer has
 #   .previous              the same path as text, for the rollback
-#   .env                   written from the environment's secrets on each deploy
+#   .env, backup.env       written from the environment's secrets on each deploy
 #   wrapped_usage.sqlite   the opens of Wrapped, written by the service
 #
 # `current` is a symlink swapped in one operation, so neither the web server nor the service
@@ -126,6 +126,28 @@ jobs:
           # Beside the releases, so it outlives them.
           WRAPPED_USAGE_DB: ${{ secrets.APP_DIR }}/wrapped_usage.sqlite
           WRAPPED_USAGE_WCA_ID: ${{ secrets.WRAPPED_USAGE_WCA_ID }}
+
+      # Read by a nightly backup of WRAPPED_USAGE_DB that is scheduled outside this repository,
+      # not by the backend. Removed when its secrets are, so that no backup goes on with
+      # credentials that were taken away.
+      - name: Write backup.env
+        run: |
+          set -euo pipefail
+          if [ -z "$R2_BUCKET" ]; then
+            rm -f "$APP_DIR/backup.env"
+            echo "::warning::R2_BUCKET is not set, so the opens of Wrapped are not backed up"
+            exit 0
+          fi
+          .github/scripts/write_env.sh "$APP_DIR/backup.env" \
+            R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET BACKUP_AGE_RECIPIENT \
+            -- BACKUP_HEALTHCHECK_URL
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+          BACKUP_HEALTHCHECK_URL: ${{ secrets.BACKUP_HEALTHCHECK_URL }}
 
       - name: Build backend
         run: npm run build
