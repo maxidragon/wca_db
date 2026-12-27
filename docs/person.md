@@ -21,7 +21,7 @@ The counts sit above six tabs, the open one kept in the URL as `tab=…` and lef
 
 ## Competition lists
 
-Every row in the Competitions, Delegated and Organized tabs carries its number in that list, counted oldest first and by ID within a day, the order the Achievements page counts milestones in. Delegated and organized competitions come from the assignments of the WCA account linked to the WCA ID, not from results, so someone who never competed there still has them listed. Cancelled competitions and those that have not started yet do not count, as on Competitions Together.
+Every row in the Competitions, Delegated and Organized tabs carries its number in that list, counted oldest first and by ID within a day, the order the Achievements page counts milestones in. Delegated and organized competitions come from the assignments of the WCA account linked to the WCA ID, not from results, so someone who never competed there still has them listed. Cancelled competitions and those that have not started yet do not count, as on [Compare speedcubers](compare.md).
 
 ## API
 

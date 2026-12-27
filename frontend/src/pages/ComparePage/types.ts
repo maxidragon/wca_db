@@ -1,3 +1,5 @@
+import type { StaffedCompetition } from "../PersonPage/types";
+
 export interface ComparedBest {
   result: number;
   /** Null within a timeframe: the ranks are today's. */
@@ -77,6 +79,16 @@ export interface ComparedRound {
 
 export interface Comparison {
   competitions: ComparedCompetition[];
+  podiums: {
+    competition_id: string;
+    competition_name: string;
+    start_date: string;
+    event_id: string;
+    event_name: string;
+    places: number[];
+  }[];
+  delegated: StaffedCompetition[];
+  organized: StaffedCompetition[];
   from: string | null;
   to: string | null;
   event: string | null;

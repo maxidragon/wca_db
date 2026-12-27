@@ -65,9 +65,9 @@ before(async () => {
     `INSERT INTO championships (competition_id,championship_type) VALUES
        ('Nationals2025','PL'),('Euro2025','_Europe'),('Worlds2026','world'),('Worlds2026','greater_china')`,
     "INSERT INTO eligible_country_iso2s_for_championship VALUES ('greater_china','CN')",
-    `INSERT INTO users VALUES (1,'${BOB}')`,
-    "INSERT INTO competition_delegates VALUES ('Local2024',1),('Euro2025',1)",
-    "INSERT INTO competition_organizers VALUES ('Worlds2026',1)",
+    `INSERT INTO users VALUES (1,'${BOB}'),(2,'${CARA}')`,
+    "INSERT INTO competition_delegates VALUES ('Local2024',1),('Euro2025',1),('Euro2025',2)",
+    "INSERT INTO competition_organizers VALUES ('Worlds2026',1),('Worlds2026',2),('Local2024',2)",
     // Rounds 60 and 61 are a linked final.
     `INSERT INTO rounds VALUES (10,1,NULL),(11,2,NULL),(20,1,NULL),(30,1,NULL),(31,1,NULL),
        (40,1,NULL),(50,1,NULL),(60,1,600),(61,2,600)`,
@@ -169,6 +169,33 @@ test("rounds require a competition and valid comparison filters", () => {
     () => parseCompareRoundsQuery({ ids, competition_id: "Local2024", event: "!" }),
     CompareInputError,
   );
+});
+
+integration("shared podiums count successful finals once and keep the requested order", async () => {
+  const { podiums } = await compare({ ids: `${BOB},${ALICE}` });
+  assert.deepEqual(podiums.map(({ competition_id, event_id, places }) => [competition_id, event_id, places]), [
+    ["Linked2026", "333", [2, 1]],
+    ["Local2024", "333", [1, 2]],
+  ]);
+  assert.deepEqual((await compare({ event: "222" })).podiums, []);
+  assert.deepEqual((await compare({ from: "2025-01-01", to: "2025-12-31" })).podiums, []);
+  const three = await compare({ ids: `${ALICE},${CARA},2025DDDD01` });
+  assert.deepEqual(three.podiums.map((row) => row.places), [[2, 1, 3]]);
+  assert.deepEqual((await compare({ ids: `${ALICE},${CARA},${BOB}` })).podiums, []);
+});
+
+integration("shared roles require everyone in the same role, even without results", async () => {
+  const ids = `${BOB},${CARA}`;
+  const result = await compare({ ids, event: "444" });
+  assert.deepEqual(result.competitions, []);
+  assert.deepEqual(result.delegated.map(({ id, number }) => [id, number]), [["Euro2025", 1]]);
+  assert.deepEqual(result.organized.map(({ id }) => id), ["Worlds2026"]);
+  const filtered = await compare({ ids, to: "2025-08-01" });
+  assert.equal(filtered.delegated.length, 1);
+  assert.deepEqual(filtered.organized, []);
+  const three = await compare({ ids: `${ids},${ALICE}` });
+  assert.deepEqual(three.delegated, []);
+  assert.deepEqual(three.organized, []);
 });
 
 integration("history lists only competitions shared by everyone, newest first, without round data", async () => {

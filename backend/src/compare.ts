@@ -4,6 +4,7 @@ import {
   getPersonalBests,
   getStaffedCompetitions,
   longestPersonalRecordStreak,
+  type StaffedCompetition,
 } from "./person";
 import { championshipName, isMultiCountryRegion, isValidDate } from "./upcoming_competitions";
 
@@ -97,6 +98,17 @@ export interface Comparison {
   persons: ComparedPerson[];
   head_to_head: HeadToHead[];
   competitions: { id: string; name: string; start_date: string }[];
+  podiums: {
+    competition_id: string;
+    competition_name: string;
+    start_date: string;
+    event_id: string;
+    event_name: string;
+    /** Overall places in the order of persons. */
+    places: number[];
+  }[];
+  delegated: StaffedCompetition[];
+  organized: StaffedCompetition[];
 }
 
 function scalar(query: Record<string, unknown>, key: string): string {
@@ -174,7 +186,7 @@ interface PlaceRow extends RowDataPacket {
   competition_id: string;
   event_id: string;
   pos: number;
-  is_final: number;
+  round_type_id: string;
 }
 
 interface CompetitionInfo extends RowDataPacket {
@@ -447,8 +459,7 @@ export async function getComparison(
       ),
       // Linked rounds are one round there, with the place over all of them.
       pool.query<PlaceRow[]>(
-        `SELECT person_id, competition_id, event_id, pos,
-                round_type_id IN ('c', 'f') AS is_final
+        `SELECT person_id, competition_id, event_id, pos, round_type_id
          FROM statistics_places
          WHERE person_id IN (?) AND best > 0 AND pos <= 3`,
         [ids],
@@ -489,6 +500,14 @@ export async function getComparison(
     linked.map((row) => [Number(row.id), Number(row.linked_round_id)]),
   );
 
+  // Staff assignments need no result and belong to the whole competition.
+  const withinDates = (row: StaffedCompetition) => inTimeframe(row.start_date);
+  const sharedStaff = (lists: StaffedCompetition[][]) => {
+    const others = lists.slice(1).map((list) => new Set(list.map(({ id }) => id)));
+    const shared = lists[0].filter((row) => withinDates(row) && others.every((set) => set.has(row.id)));
+    return shared.map((row, index) => ({ ...row, number: shared.length - index }));
+  };
+
   const compared = ids.map((id, index) => {
     const own = <T extends { person_id: string }>(rows: T[]) =>
       rows.filter((row) => row.person_id === id);
@@ -497,7 +516,10 @@ export async function getComparison(
     const visited = new Set(mine.map((row) => row.competition_id));
     const roundPlaces = placesByRound(mine, linkedRounds);
     const topThree = own(places).filter(counts);
-    const medals = topThree.filter((row) => Number(row.is_final) === 1);
+    const medals = topThree.filter(({ round_type_id }) => round_type_id === "f" || round_type_id === "c");
+    const finals = new Map(medals.map((row) => [
+      `${row.competition_id}:${row.event_id}:${row.round_type_id}`, row,
+    ]));
     const solved = own(entries).filter(counts);
     const markers = mine.flatMap((row) => [row.single_record, row.average_record]);
     const myPodiums = own(podiums);
@@ -543,8 +565,8 @@ export async function getComparison(
         personal_records: recordsInTimeframe.reduce((sum, row) => sum + row.personal_records, 0),
         longest_personal_record_streak: longestPersonalRecordStreak(recordsInTimeframe),
         championship_podiums: myPodiums.length,
-        delegated: delegated[index].filter((row) => inTimeframe(row.start_date)).length,
-        organized: organized[index].filter((row) => inTimeframe(row.start_date)).length,
+        delegated: delegated[index].filter(withinDates).length,
+        organized: organized[index].filter(withinDates).length,
       },
       bests: ranked
         ? ranked[index]
@@ -569,8 +591,22 @@ export async function getComparison(
             eventRank.get(a.event_id)! - eventRank.get(b.event_id)!,
         ),
     };
-    return { person: comparedPerson, id, places: roundPlaces, competitions: visited };
+    return { person: comparedPerson, id, places: roundPlaces, competitions: visited, finals };
   });
+
+  const sharedPodiums: Comparison["podiums"] = [];
+  for (const [key, { competition_id, event_id }] of compared[0].finals) {
+    if (!compared.every(({ finals }) => finals.has(key))) continue;
+    const competition = competitions.get(competition_id)!;
+    sharedPodiums.push({
+      competition_id,
+      competition_name: competition.name,
+      start_date: competition.start_date,
+      event_id,
+      event_name: eventName.get(event_id)!,
+      places: compared.map(({ finals }) => Number(finals.get(key)!.pos)),
+    });
+  }
 
   const competedIn = new Set(results.map((row) => row.event_id));
   return {
@@ -585,6 +621,14 @@ export async function getComparison(
       .filter(({ id }) => compared.every((entry) => entry.competitions.has(id)))
       .map(({ id, name, start_date }) => ({ id, name, start_date }))
       .sort((a, b) => b.start_date.localeCompare(a.start_date) || a.id.localeCompare(b.id)),
+    podiums: sharedPodiums.sort(
+      (a, b) =>
+        b.start_date.localeCompare(a.start_date) ||
+        a.competition_id.localeCompare(b.competition_id) ||
+        eventRank.get(a.event_id)! - eventRank.get(b.event_id)!,
+    ),
+    delegated: sharedStaff(delegated),
+    organized: sharedStaff(organized),
     head_to_head: compared.flatMap((first, index) =>
       compared.slice(index + 1).map((second) => meet(first, second, eventRank)),
     ),

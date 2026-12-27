@@ -1,9 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
-import { Routes, Route, useNavigate, useSearchParams } from "react-router-dom";
+import { Navigate, Routes, Route, useNavigate, useSearchParams } from "react-router-dom";
 import { getToken, getUserInfo, loginWithWca, logout } from "./utils/wcaAuth";
 import QueryPage from "./pages/QueryPage/QueryPage";
 import RelationsPage from "./pages/RelationsPage/RelationsPage";
-import CompetitionsTogetherPage from "./pages/CompetitionsTogetherPage/CompetitionsTogetherPage";
 import AchievementsPage from "./pages/AchievementsPage/AchievementsPage";
 import BestEverRanksPage from "./pages/BestEverRanksPage/BestEverRanksPage";
 import StatisticsPage from "./pages/StatisticsPage/StatisticsPage";
@@ -58,6 +57,15 @@ function ProtectedPage({
       </button>
     </div>
   );
+}
+
+function CompetitionsTogetherRedirect() {
+  const [legacy] = useSearchParams();
+  const ids = [legacy.get("wca_id1"), legacy.get("wca_id2")].filter(Boolean).join(",");
+  const tab = legacy.get("tab") || "competitions";
+  const params = new URLSearchParams({ tab });
+  if (ids) params.set("ids", ids);
+  return <Navigate replace to={`/compare?${params}`} />;
 }
 
 function App() {
@@ -164,11 +172,7 @@ function App() {
               <RelationsPage />
             </ProtectedPage>
           )} />
-          <Route path="/competitions-together" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <CompetitionsTogetherPage />
-            </ProtectedPage>
-          )} />
+          <Route path="/competitions-together" element={<CompetitionsTogetherRedirect />} />
           <Route path="/achievements" element={(
             <ProtectedPage token={token} onLogin={handleWcaLogin}>
               <AchievementsPage />

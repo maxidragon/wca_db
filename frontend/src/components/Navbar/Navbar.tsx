@@ -21,10 +21,9 @@ const NAV_ENTRIES: (NavItem | NavGroup)[] = [
     label: "Competitors",
     items: [
       { label: "Person", to: "/person" },
-      { label: "Compare", to: "/compare" },
+      { label: "Compare speedcubers", to: "/compare" },
       { label: "Nemeses", to: "/nemeses" },
       { label: "Relations", to: "/relations" },
-      { label: "Competitions Together", to: "/competitions-together" },
       { label: "Best Ever Ranks", to: "/best-ever-ranks" },
       { label: "What Place Would I Be", to: "/what-place" },
     ],

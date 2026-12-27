@@ -2,7 +2,7 @@
 
 The **Relations** navigation tab (`/relations`) takes two WCA IDs and finds the shortest chain of competitors linking them, where each step is two people with results at the same competition, the way "six degrees of separation" works. For each step it lists the competitions that pair shared.
 
-Competitions held in several places at once do not link anyone, because their competitors never met: competitions under one of the multi-country regions (`XA`, `XE`, `XF`, `XM`, `XN`, `XO`, `XS`, `XW`), and Fewest Moves-only competitions with more than one venue. They still count on the Competitions Together page.
+Competitions held in several places at once do not link anyone, because their competitors never met: competitions under one of the multi-country regions (`XA`, `XE`, `XF`, `XM`, `XN`, `XO`, `XS`, `XW`), and Fewest Moves-only competitions with more than one venue. They still count on [Compare speedcubers](compare.md).
 
 ## API
 
