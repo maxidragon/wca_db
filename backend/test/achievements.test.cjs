@@ -129,3 +129,33 @@ test("the service computes a competition once per export and day", { skip: !sock
     await pool.query("UPDATE wca_statistics_metadata SET value = '2026-11-14T00:00:00Z'");
   }
 });
+
+test("posted solves respect same-day IDs with or without entries, projections keep DNS", { skip: !socket }, async () => {
+  await pool.query(`INSERT INTO competitions (id,start_date,end_date) VALUES
+    ('Earlier','2026-10-01','2026-10-01'),('ZLast','2026-10-01','2026-10-01')`);
+  await pool.query(`INSERT INTO results (competition_id,person_id) VALUES
+    ('Earlier','2001AAAA01'),('ZLast','2001AAAA01')`);
+  const add = async (id, person, values) => {
+    const [[row]] = await pool.query("SELECT id FROM results WHERE competition_id=? AND person_id=?", [id, person]);
+    await pool.query("INSERT INTO result_attempts VALUES ?", [values.map(value => [row.id, value])]);
+  };
+  await add("Past001", "2001AAAA01", Array(998).fill(10));
+  await add("Earlier", "2001AAAA01", [10, -2, -1, 0]);
+  await add("Posted", "2001AAAA01", [10, -2]);
+  await add("ZLast", "2001AAAA01", [10]);
+  await add("Posted", "2001BBBB01", [...Array(997).fill(10), ...Array(997).fill(-2)]);
+  await pool.query("INSERT INTO formats VALUES ('a', 4)");
+  await pool.query("INSERT INTO rounds VALUES (1, 1, 'a')");
+  await pool.query("INSERT INTO registration_competition_events VALUES (2,1)");
+  const posted = async () => (await getCompetitionAchievements(pool, "Posted", NOW)).successful_attempt_milestones;
+  const expected = await posted();
+  assert.deepEqual(expected.map(m => [m.count_before, m.count_after, m.milestone]), [[999, 1000, 1000]]);
+  await pool.query(`CREATE TABLE statistics_entries AS
+    SELECT r.person_id, r.competition_id, SUM(a.value>0) AS solves
+    FROM results r JOIN result_attempts a ON a.result_id=r.id GROUP BY r.person_id,r.competition_id`);
+  const projection = await getCompetitionAchievements(pool, "Awaiting", NOW);
+  // Four slots at a 50% success rate bring the second competitor to 999.
+  assert.deepEqual(projection.successful_attempt_milestones, []);
+  await pool.query("DELETE FROM result_attempts");
+  assert.deepEqual(await posted(), expected);
+});

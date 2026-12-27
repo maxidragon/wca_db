@@ -45,6 +45,10 @@ interface AttemptRow extends RowDataPacket {
   wca_id: string;
   successful_before: number;
   successful_at_competition: number;
+}
+
+interface HistoryRow extends RowDataPacket {
+  wca_id: string;
   historical_successes: number;
   historical_attempts: number;
 }
@@ -145,6 +149,32 @@ export async function searchCompetitions(pool: Pool, query: string, withQualific
     [like, like, term, prefix, prefix]
   );
   return rows;
+}
+
+async function finishedAttempts(pool: Pool, roster: string[], competition: CompetitionRow) {
+  const sequence = [competition.start_date, competition.start_date, competition.id];
+  // A posted competition always has entries for its roster, even for an all-DNS round.
+  const read = (entries: boolean) => {
+    const solves = entries ? "r.solves" : "(a.value > 0)";
+    const source = entries ? "statistics_entries r" : "results r JOIN result_attempts a ON a.result_id = r.id";
+    return pool.query<AttemptRow[]>(
+      `SELECT r.person_id AS wca_id,
+              SUM(IF(${strictlyBeforeCondition("c")}, ${solves}, 0)) AS successful_before,
+              SUM(IF(c.id = ?, ${solves}, 0)) AS successful_at_competition
+       FROM ${source}
+       JOIN competitions c ON c.id = r.competition_id
+       WHERE r.person_id IN (?) AND ${beforeOrAtCondition("c")}
+       GROUP BY r.person_id`,
+      [...sequence, competition.id, roster, ...sequence]
+    );
+  };
+  try {
+    const result = await read(true);
+    if (result[0].length) return result;
+  } catch (error) {
+    if ((error as { code?: string }).code !== "ER_NO_SUCH_TABLE") throw error;
+  }
+  return read(false);
 }
 
 export async function getCompetitionAchievements(
@@ -257,22 +287,9 @@ export async function getCompetitionAchievements(
 
   if (rosterIds.length > 0) {
     const placeholders = rosterIds.map(() => "?").join(",");
-    const [attemptRows] = await pool.query<AttemptRow[]>(
-      `SELECT r.person_id AS wca_id,
-              SUM(CASE WHEN ra.value > 0 AND ${strictlyBeforeCondition("attempt_comp")} THEN 1 ELSE 0 END) AS successful_before,
-              SUM(CASE WHEN ra.value > 0 AND r.competition_id = ? THEN 1 ELSE 0 END) AS successful_at_competition,
-              SUM(CASE WHEN ra.value > 0 AND attempt_comp.end_date < ? THEN 1 ELSE 0 END) AS historical_successes,
-              SUM(CASE WHEN ra.value <> 0 AND attempt_comp.end_date < ? THEN 1 ELSE 0 END) AS historical_attempts
-       FROM results r
-       JOIN result_attempts ra ON ra.result_id = r.id
-       JOIN competitions attempt_comp ON attempt_comp.id = r.competition_id
-       WHERE r.person_id IN (${placeholders})
-       GROUP BY r.person_id`,
-      [...sequenceParams, competition.id, today, today, ...rosterIds]
-    );
-    const attemptsById = new Map(attemptRows.map((row) => [row.wca_id, row]));
-
     if (!projected) {
+      const [attemptRows] = await finishedAttempts(pool, rosterIds, competition);
+      const attemptsById = new Map(attemptRows.map((row) => [row.wca_id, row]));
       for (const wcaId of rosterIds) {
         const row = attemptsById.get(wcaId);
         const before = Number(row?.successful_before || 0);
@@ -289,6 +306,18 @@ export async function getCompetitionAchievements(
         }
       }
     } else {
+      // Historical rates include DNS in the denominator, unlike statistics_entries.attempts.
+      const [history] = await pool.query<HistoryRow[]>(
+        `SELECT r.person_id AS wca_id, SUM(ra.value > 0) AS historical_successes,
+                SUM(ra.value <> 0) AS historical_attempts
+         FROM results r
+         JOIN result_attempts ra ON ra.result_id = r.id
+         JOIN competitions c ON c.id = r.competition_id
+         WHERE r.person_id IN (${placeholders}) AND c.end_date < ?
+         GROUP BY r.person_id`,
+        [...rosterIds, today]
+      );
+      const attemptsById = new Map(history.map((row) => [row.wca_id, row]));
       const [slotRows] = await pool.query<AttemptSlotRow[]>(
         `SELECT u.wca_id, reg.competition_id, future_comp.start_date,
                 SUM(format.expected_solve_count) AS attempt_slots
