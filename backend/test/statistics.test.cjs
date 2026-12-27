@@ -9,6 +9,7 @@ const {
   getStatistics,
   createStatisticsService,
   personTablesReady,
+  profileTablesReady,
   statisticsPlacesReady,
   statisticsTablesReady,
   chunkFiltersFor,
@@ -27,6 +28,8 @@ const buildStatisticsEntries = async (target) => {
     "statistics_entries.sql",
     "statistics_event_bests.sql",
     "statistics_places.sql",
+    "statistics_competitions.sql",
+    "statistics_records.sql",
   ]) {
     const file = readFileSync(path.join(__dirname, "..", name), "utf8");
     for (const statement of file
@@ -391,7 +394,7 @@ integration(
       );
     }
     // The event bests come from the same script and are reported the same way, but only to
-    // the statistics: the person page reads the entries and the places.
+    // the statistics. Profiles have their own competition totals.
     assert.equal(await statisticsTablesReady(pool), true);
     await pool.query(
       "RENAME TABLE statistics_event_bests TO statistics_event_bests_absent",
@@ -419,6 +422,39 @@ integration(
     assert.equal(await statisticsTablesReady(pool), true);
   },
 );
+integration("profiles and record lists check their own derived tables", async () => {
+  assert.equal(await profileTablesReady(pool), true);
+  await pool.query("RENAME TABLE statistics_competitions TO saved_totals");
+  try {
+    assert.equal(await profileTablesReady(pool), false);
+    assert.equal(await personTablesReady(pool), true);
+  } finally {
+    await pool.query("RENAME TABLE saved_totals TO statistics_competitions");
+  }
+
+  const [records] = await pool.query("SELECT * FROM statistics_records ORDER BY id");
+  const [expected] = await pool.query(
+    `SELECT id, person_id, competition_id, event_id, country_id,
+            regional_single_record, regional_average_record
+     FROM results WHERE regional_single_record <> '' OR regional_average_record <> '' ORDER BY id`,
+  );
+  assert.ok(records.length > 0);
+  assert.deepEqual(records, expected);
+  await pool.query("RENAME TABLE statistics_records TO saved_records");
+  try {
+    for (const statistic of ["records-person", "records-competition"]) {
+      assert.equal(await statisticsTablesReady(pool, statistic), false);
+    }
+    assert.equal(await statisticsTablesReady(pool, "most-persons"), true);
+    await pool.query("CREATE TABLE statistics_records LIKE saved_records");
+    assert.equal(await statisticsTablesReady(pool, "records-person"), true);
+    assert.equal((await run({ statistic: "records-person" })).total, 0);
+  } finally {
+    await pool.query("DROP TABLE IF EXISTS statistics_records");
+    await pool.query("RENAME TABLE saved_records TO statistics_records");
+  }
+});
+
 integration(
   "years are offered only where a competition has results",
   async () => {

@@ -174,10 +174,8 @@ jobs:
             exit 1
           fi
 
-      # Deploys do not import, so a database last imported before statistics_entries existed
-      # would serve 503s until the next import. Builds it once; a no-op after that. Before the
-      # swap, so the new release never starts without it.
-      - name: Ensure statistics entries exist
+      # Backfill missing tables, including competition totals and records, before switching releases.
+      - name: Ensure statistics and profile tables exist
         run: |
           set -a; . "$APP_DIR/.env"; set +a
           ./compute_statistics_entries.sh --if-missing
