@@ -137,3 +137,29 @@ test("a competitor without ranks has no nemeses", { skip: !socket }, async () =>
 test("an unknown competitor is not found", { skip: !socket }, async () => {
   assert.equal(await getNemeses(pool, "2099NONE01", "world", 1), null);
 });
+
+test("counts are shared across pages and regions only within both exports", { skip: !socket }, async () => {
+  const { createNemesesService } = require("../dist/nemeses");
+  await pool.query("CREATE TABLE wca_statistics_metadata (field VARCHAR(64) PRIMARY KEY, value VARCHAR(64))");
+  await pool.query("INSERT INTO wca_statistics_metadata VALUES ('export_timestamp','one'),('ranks_export_timestamp','one')");
+  let counts = 0;
+  const get = createNemesesService({ query(sql, params) {
+    if (sql.includes("COUNT(*) AS world")) counts++;
+    return pool.query(sql, params);
+  } });
+  await Promise.all([get(TARGET, "world", 1), get(TARGET, "country", 2)]);
+  assert.equal((await get(TARGET, "continent", 1)).counts.world, 4);
+  assert.equal(counts, 1);
+  for (const field of ["ranks_export_timestamp", "export_timestamp"]) {
+    await pool.query("UPDATE wca_statistics_metadata SET value='two' WHERE field=?", [field]);
+    await get(TARGET, "world", 1);
+  }
+  assert.equal(counts, 3);
+  await pool.query("DELETE FROM wca_statistics_metadata WHERE field='ranks_export_timestamp'");
+  await get(TARGET, "world", 1);
+  await get(TARGET, "world", 1);
+  assert.equal(counts, 5);
+  await pool.query("DROP TABLE wca_statistics_metadata");
+  assert.equal((await get(TARGET, "world", 1)).counts.world, 4);
+  assert.equal(counts, 6);
+});

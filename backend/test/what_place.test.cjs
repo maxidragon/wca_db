@@ -124,3 +124,21 @@ test("an unknown competitor or an event without ranks is named", { skip: !socket
   assert.deepEqual(await getWhatPlace(pool, "333", "single", 700, "2099NONE01"), { missing: "person" });
   assert.deepEqual(await getWhatPlace(pool, "nope", "single", 700, ANN), { missing: "event" });
 });
+
+test("the nearby pass can settle just one region", { skip: !socket }, async () => {
+  const fallback = [];
+  let nearby = 0;
+  const db = { query(sql, params) {
+    if (sql.includes("AS ranked")) fallback.push(params.at(-1));
+    if (sql.includes("LIMIT 5000")) nearby++;
+    return pool.query(sql, params);
+  } };
+  const lookup = () => getWhatPlace(db, "222", "single", 205, ANN);
+  assert.deepEqual((await lookup()).places, { world: 21, continent: 21, country: 1 });
+  assert.deepEqual(fallback, ["Poland"]);
+  await pool.query("UPDATE persons SET country_id='Poland' WHERE wca_id LIKE '2021GERM%'");
+  await pool.query("UPDATE ranks_single SET continent_rank=0 WHERE event_id='222'");
+  assert.deepEqual((await lookup()).places, { world: 21, continent: 1, country: 21 });
+  assert.deepEqual(fallback, ["Poland", "_Europe"]);
+  assert.equal(nearby, 2);
+});

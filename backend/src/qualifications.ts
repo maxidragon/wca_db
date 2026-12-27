@@ -16,6 +16,8 @@ const EVENT_CONCURRENCY = 3;
 // One competition's lists hold up to a few hundred thousand competitors per event. Custom
 // requirement sets share the same slots.
 const CACHED_COMPUTATIONS = 5;
+// Bound the IN list for selective requirements. Broad ones use a single scan.
+const MAX_NAME_LOOKUP = 1000;
 // A custom set holds at most one requirement per event, and there are fewer events than this.
 export const MAX_CUSTOM_REQUIREMENTS = 20;
 // Who competed since a date is one set per date; a few dates cover the presets people use.
@@ -361,18 +363,18 @@ async function computeLists(
     return rows.map((row) => ({ person_id: intern(row.person_id), value: Number(row.value) }));
   });
 
-  // Names order the lists and nationality filters them by region. Reading every current
-  // competitor once is cheaper than joining them to a few hundred thousand grouped rows per
-  // event; the names are dropped once sorted, and the few distinct regions are shared.
+  // A competitor may qualify in many events. Read names and regions once for their union.
   const names = new Map<string, string>();
   const nationality = new Map<string, { country_id: string; continent_id: string | null }>();
   const regions = new Map<string, { country_id: string; continent_id: string | null }>();
   if (interned.size > 0) {
+    const selective = interned.size <= MAX_NAME_LOOKUP;
     const [nameRows] = await pool.query<NameRow[]>(
       `SELECT p.wca_id, p.name, p.country_id, co.continent_id
        FROM persons p
        LEFT JOIN countries co ON co.id = p.country_id
-       WHERE p.sub_id = 1`,
+       WHERE p.sub_id = 1${selective ? " AND p.wca_id IN (?)" : ""}`,
+      selective ? [[...interned.keys()]] : [],
     );
     for (const row of nameRows) {
       const person = interned.get(row.wca_id);

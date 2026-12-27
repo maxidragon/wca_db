@@ -9,3 +9,5 @@ The API exposes an authenticated `GET /api/nemeses?wca_id=…&region=world|conti
 ## Performance
 
 The query starts from the competitor's best world rank, which caps the candidates at that many people, and checks each candidate's other ranks by person. A world-class competitor costs milliseconds; a beginner, with nemeses numbering in the hundreds of thousands, costs about a second. Both read `rank_indexes.sql`, which orders each rank table by event and world rank. The import builds those indexes, and every deploy runs the file too. It is idempotent, so it only does work on a database imported before the indexes existed. The ranks export can be newer than the developer dump, so a nemesis without a person row yet is listed under the world by WCA ID.
+
+Counts are shared across pages and regions for the 100 most recent lookups. A change to either the dump timestamp or the ranks timestamp invalidates the counts. Without both timestamps, counts are only shared while a lookup is running. The page itself always reads the requested region and offset.
