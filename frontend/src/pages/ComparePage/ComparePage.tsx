@@ -2,12 +2,22 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { HiX } from "react-icons/hi";
 import { backendRequest } from "../../utils/request";
-import { SegmentedControl } from "../PersonPage/components";
+import { StaffedTable } from "../PersonPage/CompetitionTables";
+import { Card, SegmentedControl, WCA_ORIGIN } from "../PersonPage/components";
 import { comparisonQuery } from "./comparison";
+import SharedPodiums from "./SharedPodiums";
 import ComparisonView from "./ComparisonView";
 import CompetitionHistory from "./CompetitionHistory";
 import { timeframePresets, type TimeframePreset } from "./timeframe";
 import type { Comparison } from "./types";
+
+const tabs = [
+  { value: "overview", label: "Overview" },
+  { value: "competitions", label: "Competitions" },
+  { value: "podiums", label: "Podiums" },
+  { value: "delegated", label: "Delegated" },
+  { value: "organized", label: "Organized" },
+] as const;
 
 const WCA_ID_RE = /^\d{4}[A-Z]{4}\d{2}$/;
 const MIN_COMPARED = 2;
@@ -61,7 +71,8 @@ const ComparePage = () => {
   const from = searchParams.get("from") || "";
   const to = searchParams.get("to") || "";
   const event = searchParams.get("event") || "";
-  const tab = searchParams.get("tab") === "competitions" ? "competitions" : "overview";
+  const tab = tabs.find(({ value }) => value === searchParams.get("tab"))?.value ?? "overview";
+  const staffTab = tab === "delegated" || tab === "organized";
   const [fields, setFields] = useState(() => toFields(ids));
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -140,10 +151,10 @@ const ComparePage = () => {
 
   return (
     <div className="mx-auto max-w-6xl p-4">
-      <h2 className="mb-1 text-2xl font-bold">Compare</h2>
+      <h2 className="mb-1 text-2xl font-bold">Compare speedcubers</h2>
       <p className="mb-6 text-sm text-gray-500">
-        Two to six competitors side by side: who placed higher when they met, personal bests,
-        medals, titles, records and rounds won, over their whole careers or a timeframe.
+        Compare results for two to six speedcubers. See where they competed, shared a podium,
+        delegated or organized together.
       </p>
 
       <form onSubmit={handleSubmit} className="mb-4">
@@ -209,9 +220,10 @@ const ComparePage = () => {
           <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
             Event
             <select
+              disabled={staffTab}
               value={event}
               onChange={(e) => updateParams({ event: e.target.value })}
-              className={fieldClass}
+              className={`${fieldClass} disabled:text-gray-400`}
             >
               <option value="">All events</option>
               {comparison.events.map(({ id, name }) => (
@@ -241,20 +253,56 @@ const ComparePage = () => {
             <SegmentedControl
               role="tablist"
               label="Comparison sections"
-              options={[
-                { value: "overview", label: "Overview" },
-                { value: "competitions", label: "Competitions", count: comparison.competitions.length },
-              ]}
+              options={tabs.map(({ value, label }) => ({
+                value,
+                label,
+                count: value === "overview" ? undefined : comparison[value].length,
+              }))}
               value={tab}
               onChange={(value) => updateParams({ tab: value === "overview" ? "" : value })}
             />
           </div>
+          {(tab === "competitions" || staffTab) && (
+            <p className="mb-3 text-sm text-gray-500">
+              {comparison.persons.map(({ wca_id, name }, index) => (
+                <span key={wca_id}>
+                  {index > 0 && " · "}
+                  <a
+                    href={`${WCA_ORIGIN}/persons/${wca_id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-blue-600 hover:underline"
+                  >
+                    {name}
+                  </a>
+                </span>
+              ))}
+            </p>
+          )}
           <div role="tabpanel" aria-label="Overview" hidden={tab !== "overview"}>
             <ComparisonView comparison={comparison} />
           </div>
           <div role="tabpanel" aria-label="Competitions" hidden={tab !== "competitions"}>
             <CompetitionHistory comparison={comparison} />
           </div>
+          {tab === "podiums" && (
+            <div role="tabpanel" aria-label="Podiums">
+              <SharedPodiums comparison={comparison} />
+            </div>
+          )}
+          {staffTab && (
+            <div role="tabpanel" aria-label={tab === "delegated" ? "Delegated" : "Organized"}>
+              <Card title={tab === "delegated" ? "Delegated together" : "Organized together"}>
+                <p className="px-4 py-2 text-sm text-gray-500">
+                  Assignments cover the whole competition. Only the date filters apply.
+                </p>
+                <StaffedTable
+                  competitions={comparison[tab]}
+                  emptyMessage={`No competitions ${tab} together in this timeframe.`}
+                />
+              </Card>
+            </div>
+          )}
         </div>
       )}
     </div>

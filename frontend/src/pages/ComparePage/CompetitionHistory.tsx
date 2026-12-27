@@ -1,8 +1,8 @@
 import { memo, useEffect, useState } from "react";
-import { HiChevronRight } from "react-icons/hi";
+import { HiChevronRight, HiExternalLink } from "react-icons/hi";
 import { backendRequest } from "../../utils/request";
 import { formatDate, formatResult, ROUND_NAMES } from "../../utils/results";
-import { EmptyMessage } from "../PersonPage/components";
+import { EmptyMessage, WCA_ORIGIN } from "../PersonPage/components";
 import { comparisonQuery, leaders } from "./comparison";
 import PersonHeadings from "./PersonHeadings";
 import type { ComparedCompetition, ComparedRound, Comparison } from "./types";
@@ -109,18 +109,29 @@ function Competition({
 
   return (
     <div>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left text-sm hover:bg-gray-50 focus-visible:outline-blue-500 focus-visible:-outline-offset-2"
-      >
-        <HiChevronRight aria-hidden className={`shrink-0 text-lg text-gray-500 ${open ? "rotate-90" : ""}`} />
-        <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
-          <span className="shrink-0 text-xs text-gray-500 sm:w-24">{formatDate(start_date)}</span>
-          <span className="flex-1 font-medium text-gray-900">{name}</span>
-        </span>
-      </button>
+      <div className="flex items-center">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-4 py-3 text-left text-sm hover:bg-gray-50 focus-visible:outline-blue-500 focus-visible:-outline-offset-2"
+        >
+          <HiChevronRight aria-hidden className={`shrink-0 text-lg text-gray-500 ${open ? "rotate-90" : ""}`} />
+          <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
+            <span className="shrink-0 text-xs text-gray-500 sm:w-24">{formatDate(start_date)}</span>
+            <span className="flex-1 font-medium text-gray-900">{name}</span>
+          </span>
+        </button>
+        <a
+          href={`${WCA_ORIGIN}/competitions/${id}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Open ${name} on the WCA website`}
+          className="p-3 text-blue-600 hover:bg-gray-50"
+        >
+          <HiExternalLink aria-hidden />
+        </a>
+      </div>
       {open && rounds && <RoundTable rounds={rounds} comparison={comparison} />}
       {open && error && (
         <p role="alert" className="px-4 pb-3 text-sm text-red-600">

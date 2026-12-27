@@ -1,10 +1,10 @@
 # Competitions Together
 
-The **Competitions Together** navigation tab (`/competitions-together`) takes two WCA IDs and lists, newest first, every competition both competitors have results from, every podium they stood on together, and every competition both delegated or both organized.
+[Compare speedcubers](compare.md) now includes all four lists. Old `/competitions-together` links redirect to `/compare`, converting `wca_id1` and `wca_id2` to `ids` and preserving the selected tab. Without a tab they open Competitions. The original two-person API remains available.
 
 A podium together is a final round of one event where both placed in the top three with a successful single, the same rule the Person page uses for medals. Linked rounds that make up a final are one podium, by the place over all of them. A top-three place without a successful result is not a podium.
 
-Delegated and organized together come from the competition's assignments, not its results, so two people can share these lists without ever competing together. Both must hold the same role: one delegating and the other organizing is not a match. Cancelled competitions and those that have not started yet do not count. The page always shows all four tabs, with their counts, so these lists are reachable when the competitions list is empty.
+Delegated and organized together come from the competition's assignments, not its results, so two people can share these lists without ever competing together. Both must hold the same role: one delegating and the other organizing is not a match. Cancelled competitions and those that have not started yet do not count.
 
 Unlike Relations, every competition counts here, including those held in several places at once.
 
