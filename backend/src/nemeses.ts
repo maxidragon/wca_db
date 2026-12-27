@@ -1,4 +1,5 @@
 import { Pool, RowDataPacket } from "mysql2/promise";
+import { createExportCache } from "./export_cache";
 
 export const NEMESIS_REGIONS = ["world", "continent", "country"] as const;
 export type NemesisRegion = (typeof NEMESIS_REGIONS)[number];
@@ -94,11 +95,18 @@ function withTimeout(sql: string): string {
   return `SET STATEMENT max_statement_time=${NEMESES_TIMEOUT_SECONDS} FOR ${sql}`;
 }
 
+export function createNemesesService(pool: Pool) {
+  const counts = createExportCache<CountsRow>(pool, 100, { includeRanks: true });
+  return (wcaId: string, region: NemesisRegion, page: number) =>
+    getNemeses(pool, wcaId, region, page, counts);
+}
+
 export async function getNemeses(
   pool: Pool,
   wcaId: string,
   region: NemesisRegion,
   page: number,
+  cache?: ReturnType<typeof createExportCache<CountsRow>>,
 ): Promise<NemesesResult | null> {
   const [[person]] = await pool.query<PersonRow[]>(
     `SELECT p.wca_id, p.name, p.country_id, country.name AS country_name,
@@ -147,8 +155,8 @@ export async function getNemeses(
         ? { sql: "WHERE country.continent_id = ?", params: [person.continent_id] }
         : { sql: "", params: [] };
 
-  const [[[counts]], [rows]] = await Promise.all([
-    pool.query<CountsRow[]>(
+  const count = async () => {
+    const [[counts]] = await pool.query<CountsRow[]>(
       withTimeout(
         `WITH nemeses AS (${nemeses.sql})
          SELECT COUNT(*) AS world,
@@ -157,7 +165,11 @@ export async function getNemeses(
          ${NEMESES_WITH_PERSONS}`,
       ),
       [...nemeses.params, person.continent_id, person.country_id],
-    ),
+    );
+    return counts;
+  };
+  const [counts, [rows]] = await Promise.all([
+    cache ? cache([wcaId, person.country_id, person.continent_id, nemeses.sql, nemeses.params], count) : count(),
     pool.query<(Nemesis & RowDataPacket)[]>(
       withTimeout(
         `WITH nemeses AS (${nemeses.sql})

@@ -137,3 +137,19 @@ test("different roles at one competition are not together", { skip: !socket }, a
   assert.deepEqual(await staffedTogether(pool, "organized", ANNA, BART), []);
   assert.deepEqual(await staffedTogether(pool, "delegated", ANNA, CARA), []);
 });
+
+test("shared competitions appear once, newest first, regardless of rounds", { skip: !socket }, async () => {
+  const { competitionsTogether } = require("../dist/relations");
+  const shared = await competitionsTogether(pool, BART, ANNA);
+  assert.deepEqual(shared.map(c => c.id), ["Late2022", "Early2021", "Linked2020"]);
+  assert.equal(shared[0].start_date, "2022-09-01");
+  assert.deepEqual(await competitionsTogether(pool, ANNA, CARA), []);
+});
+
+test("an isolated competitor ends the search without reading the other side", async () => {
+  const { getChain } = require("../dist/relations");
+  const reads = [];
+  const db = { query: async (_, ids) => { reads.push(ids); return [[]]; } };
+  assert.deepEqual(await getChain(db, CARA, BART), []);
+  assert.deepEqual(reads, [[CARA]]);
+});

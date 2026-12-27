@@ -19,3 +19,5 @@ Times are typed as on WCA Live: digits only, read from the right, so `950` is 9.
 ## Performance
 
 There is no index on the result, but results and world ranks grow together, so the world place is found by halving over `rank_indexes.sql`'s index: under twenty single-row reads. A regional place first reads the 5,000 competitors from that place on, which settles it when at least 25 of them are from the region. Otherwise the region is small or the result is near the bottom, and everybody ranked in the region is read, starting from `persons` by country. The first way costs tens of milliseconds, the second up to several seconds for a large region with a cold cache, which only a result near the very bottom of a big event asks for.
+
+Country and continent share the same 5,000-row window and joins. The threshold of 25 is checked independently for each, ignoring missing regional ranks. Only a region below the threshold needs the second query.
