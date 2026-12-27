@@ -16,7 +16,7 @@ import {
   parseCompareQuery,
   parseCompareRoundsQuery,
 } from "./compare";
-import { getNemeses, NEMESIS_REGIONS, type NemesisRegion } from "./nemeses";
+import { createNemesesService, NEMESIS_REGIONS, type NemesisRegion } from "./nemeses";
 import { getWhatPlace, RESULT_TYPES, type ResultType } from "./what_place";
 import {
   exportUserQuery,
@@ -89,6 +89,7 @@ const QUERY_TOOL_UNAVAILABLE = "The Query Tool is temporarily unavailable.";
 
 const statisticsService = createStatisticsService(pool);
 const qualificationsService = createQualificationsService(pool);
+const getNemeses = createNemesesService(pool);
 const achievementsService = createAchievementsService(pool);
 const upcomingCompetitionsService = createUpcomingCompetitionsService(pool);
 
@@ -158,10 +159,10 @@ app.get("/api/relations", ensureAuthenticated, async (req: Request, res: Respons
   }
 
   try {
-    const [[{ count }]] = await pool.query<RowDataPacket[]>(
-      "SELECT COUNT(*) AS count FROM linkings"
+    const [[first]] = await pool.query<RowDataPacket[]>(
+      "SELECT 1 FROM linkings LIMIT 1"
     );
-    if (Number(count) === 0) {
+    if (!first) {
       return res.status(503).json({
         error: "Linkings not yet computed. Please try again later.",
       });
@@ -204,7 +205,8 @@ app.get("/api/relations", ensureAuthenticated, async (req: Request, res: Respons
 
     const connections: { id: string; name: string }[][] = [];
     for (let i = 0; i < chain.length - 1; i++) {
-      connections.push(await competitionsTogether(pool, chain[i], chain[i + 1]));
+      const shared = await competitionsTogether(pool, chain[i], chain[i + 1]);
+      connections.push(shared.map(({ id, name }) => ({ id, name })));
     }
 
     res.json({ chain: chainData, connections });
@@ -239,16 +241,7 @@ app.get("/api/competitions-together", ensureAuthenticated, async (req: Request, 
       return res.status(404).json({ error: "One or both WCA IDs not found" });
     }
 
-    const [competitions] = await pool.query<RowDataPacket[]>(
-      `SELECT DISTINCT r1.competition_id AS id, c.name,
-              DATE_FORMAT(c.start_date, '%Y-%m-%d') AS start_date
-       FROM results r1
-       JOIN results r2 ON r1.competition_id = r2.competition_id
-       JOIN competitions c ON r1.competition_id = c.id
-       WHERE r1.person_id = ? AND r2.person_id = ?
-       ORDER BY c.start_date DESC`,
-      [wca_id1, wca_id2]
-    );
+    const competitions = await competitionsTogether(pool, wca_id1, wca_id2);
     const podiums = await podiumsTogether(pool, wca_id1, wca_id2);
     const delegated = await staffedTogether(pool, "delegated", wca_id1, wca_id2);
     const organized = await staffedTogether(pool, "organized", wca_id1, wca_id2);
@@ -401,7 +394,7 @@ app.get("/api/nemeses", ensureAuthenticated, async (req: Request, res: Response)
   }
 
   try {
-    const nemeses = await getNemeses(pool, wca_id, region as NemesisRegion, page);
+    const nemeses = await getNemeses(wca_id, region as NemesisRegion, page);
     if (!nemeses) {
       return res.status(404).json({ error: "WCA ID not found" });
     }

@@ -114,32 +114,49 @@ async function worldPlace(
  * of people who have since changed country. Somebody who did change can hold a regional rank
  * far behind their world one, or none (stored as 0), hence the best of several.
  */
-async function regionalPlace(
+async function regionalPlaces(
   pool: Pool,
   type: ResultType,
   eventId: string,
   result: number,
   world: number,
-  region: Region,
-): Promise<number> {
+  person: PersonRow,
+): Promise<[number, number]> {
   const { ranks, index } = TABLES[type];
-  const rank = `${region.kind}_rank`;
-  const inRegion = region.kind === "country" ? "p.country_id = ?" : "country.continent_id = ?";
-
+  // Both regions start from the same world place. Count valid ranks independently.
   const [[nearby]] = await pool.query<RowDataPacket[]>(
     withTimeout(
-      `SELECT COUNT(*) AS found, MIN(r.${rank}) AS place
-       FROM (SELECT person_id, ${rank} FROM ${ranks} FORCE INDEX (${index})
-             WHERE event_id = ? AND world_rank >= ?
-             ORDER BY world_rank LIMIT ${NEARBY_COMPETITORS}) r
-       JOIN persons p ON p.wca_id = r.person_id AND p.sub_id = 1
-       JOIN countries country ON country.id = p.country_id
-       WHERE ${inRegion} AND r.${rank} > 0`,
+      `SELECT COUNT(local_rank) AS country_count, MIN(local_rank) AS country_place,
+              COUNT(regional_rank) AS continent_count, MIN(regional_rank) AS continent_place
+       FROM (
+         SELECT IF(p.country_id = ? AND r.country_rank > 0, r.country_rank, NULL) AS local_rank,
+                IF(country.continent_id = ? AND r.continent_rank > 0, r.continent_rank, NULL) AS regional_rank
+         FROM (SELECT person_id, country_rank, continent_rank FROM ${ranks} FORCE INDEX (${index})
+               WHERE event_id = ? AND world_rank >= ?
+               ORDER BY world_rank LIMIT ${NEARBY_COMPETITORS}) r
+         JOIN persons p ON p.wca_id = r.person_id AND p.sub_id = 1
+         JOIN countries country ON country.id = p.country_id
+       ) candidates`,
     ),
-    [eventId, world, region.id],
+    [person.country_id, person.continent_id, eventId, world],
   );
-  if (Number(nearby.found) >= ENOUGH_FROM_REGION) return Number(nearby.place);
+  const place = (kind: Region["kind"], id: string) =>
+    Number(nearby[`${kind}_count`]) >= ENOUGH_FROM_REGION
+      ? Number(nearby[`${kind}_place`])
+      : fullRegionalPlace(pool, type, eventId, result, { kind, id });
+  return Promise.all([place("continent", person.continent_id), place("country", person.country_id)]);
+}
 
+async function fullRegionalPlace(
+  pool: Pool,
+  type: ResultType,
+  eventId: string,
+  result: number,
+  region: Region,
+): Promise<number> {
+  const { ranks } = TABLES[type];
+  const rank = `${region.kind}_rank`;
+  const inRegion = region.kind === "country" ? "p.country_id = ?" : "country.continent_id = ?";
   // Few of the region are near: it is a small one, or the result is close to last.
   const [[all]] = await pool.query<RowDataPacket[]>(
     withTimeout(
@@ -194,16 +211,7 @@ export async function getWhatPlace(
   const world = await worldPlace(pool, type, eventId, result);
   if (world === null) return { missing: "event" };
   const [continent, country] = person
-    ? await Promise.all([
-        regionalPlace(pool, type, eventId, result, world, {
-          kind: "continent",
-          id: person.continent_id,
-        }),
-        regionalPlace(pool, type, eventId, result, world, {
-          kind: "country",
-          id: person.country_id,
-        }),
-      ])
+    ? await regionalPlaces(pool, type, eventId, result, world, person)
     : [null, null];
 
   return {

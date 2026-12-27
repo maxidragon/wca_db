@@ -476,3 +476,19 @@ test("a competition without requirements has nothing to list", { skip: !socket }
 test("an unknown competition is not found", { skip: !socket }, async () => {
   assert.equal(await createQualificationsService(pool).get("Nowhere2026", "unique", 1), null);
 });
+
+test("selective and broad lists keep tied qualifiers and region counts", { skip: !socket }, async () => {
+  const lookups = [];
+  const service = createQualificationsService({ query(sql, params) {
+    if (sql.includes("p.name, p.country_id, co.continent_id")) lookups.push(sql.includes("IN (?)"));
+    return pool.query(sql, params);
+  } });
+  await service.getCustom("333:average:1000", null, "333", 1);
+  await pool.query(`INSERT INTO persons SELECT CONCAT('2099', CHAR(65 + FLOOR(seq/100)), 'TST', LPAD(seq%100,2,'0')),1,'Same','Spain' FROM seq_1_to_1001`);
+  await pool.query(`INSERT INTO results (competition_id,event_id,person_id,best,average)
+    SELECT 'Early2025','333bf',wca_id,1234,0 FROM persons WHERE wca_id LIKE '2099%'`);
+  const result = await service.getCustom("333bf:single:any", null, "333bf", 11, { region: "Spain" });
+  assert.equal(result.unique_count, 1001);
+  assert.deepEqual(result.qualifiers.map(q => q.wca_id), ["2099KTST01"]);
+  assert.deepEqual(lookups, [true, false]);
+});

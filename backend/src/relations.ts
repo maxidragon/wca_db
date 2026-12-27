@@ -58,13 +58,9 @@ export async function getChain(
 
   let expandLeft = true;
 
-  while (left.frontier.length > 0 || right.frontier.length > 0) {
+  // The graph is undirected. An exhausted side has visited its entire component.
+  while (left.frontier.length > 0 && right.frontier.length > 0) {
     const [cur, other] = expandLeft ? [left, right] : [right, left];
-
-    if (cur.frontier.length === 0) {
-      expandLeft = !expandLeft;
-      continue;
-    }
 
     // Stop if we've gone too deep
     const curDegree = cur.degrees[cur.frontier[0]];
@@ -105,16 +101,20 @@ export async function competitionsTogether(
   pool: Pool,
   wcaId1: string,
   wcaId2: string
-): Promise<{ id: string; name: string }[]> {
+) {
+  // Group before attaching names so two ten-round entries do not produce 100 pairs.
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT DISTINCT r1.competition_id AS id, c.name
-     FROM results r1
-     JOIN results r2 ON r1.competition_id = r2.competition_id
-     JOIN competitions c ON r1.competition_id = c.id
-     WHERE r1.person_id = ? AND r2.person_id = ?`,
+    `SELECT c.id, c.name, DATE_FORMAT(c.start_date, '%Y-%m-%d') AS start_date
+     FROM (
+       SELECT competition_id FROM results
+       WHERE person_id IN (?, ?)
+       GROUP BY competition_id HAVING COUNT(DISTINCT person_id) = 2
+     ) shared
+     JOIN competitions c ON c.id = shared.competition_id
+     ORDER BY c.start_date DESC, c.id`,
     [wcaId1, wcaId2]
   );
-  return rows as { id: string; name: string }[];
+  return rows as { id: string; name: string; start_date: string | null }[];
 }
 
 export interface PodiumTogether {
