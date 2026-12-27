@@ -3,7 +3,9 @@ import { useSearchParams } from "react-router-dom";
 import { HiX } from "react-icons/hi";
 import { backendRequest } from "../../utils/request";
 import { SegmentedControl } from "../PersonPage/components";
+import { comparisonQuery } from "./comparison";
 import ComparisonView from "./ComparisonView";
+import CompetitionHistory from "./CompetitionHistory";
 import { timeframePresets, type TimeframePreset } from "./timeframe";
 import type { Comparison } from "./types";
 
@@ -59,6 +61,7 @@ const ComparePage = () => {
   const from = searchParams.get("from") || "";
   const to = searchParams.get("to") || "";
   const event = searchParams.get("event") || "";
+  const tab = searchParams.get("tab") === "competitions" ? "competitions" : "overview";
   const [fields, setFields] = useState(() => toFields(ids));
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -79,9 +82,7 @@ const ComparePage = () => {
     setIsLoading(true);
     (async () => {
       try {
-        const query = new URLSearchParams({ ids });
-        for (const [key, value] of Object.entries({ from, to, event }))
-          if (value) query.set(key, value);
+        const query = comparisonQuery(ids, { from, to, event });
         const res = await backendRequest(
           `api/compare?${query}`,
           "GET",
@@ -236,7 +237,24 @@ const ComparePage = () => {
           aria-busy={isLoading}
           className={`transition-opacity ${isLoading ? "opacity-50" : ""}`}
         >
-          <ComparisonView comparison={comparison} />
+          <div className="mb-4 border-b border-gray-200 pb-2">
+            <SegmentedControl
+              role="tablist"
+              label="Comparison sections"
+              options={[
+                { value: "overview", label: "Overview" },
+                { value: "competitions", label: "Competitions", count: comparison.competitions.length },
+              ]}
+              value={tab}
+              onChange={(value) => updateParams({ tab: value === "overview" ? "" : value })}
+            />
+          </div>
+          <div role="tabpanel" aria-label="Overview" hidden={tab !== "overview"}>
+            <ComparisonView comparison={comparison} />
+          </div>
+          <div role="tabpanel" aria-label="Competitions" hidden={tab !== "competitions"}>
+            <CompetitionHistory comparison={comparison} />
+          </div>
         </div>
       )}
     </div>

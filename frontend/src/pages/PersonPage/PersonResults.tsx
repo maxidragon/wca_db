@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { formatDate, formatResult } from "../../utils/results";
+import { formatDate, formatResult, ROUND_NAMES } from "../../utils/results";
 import { CompetitionLink, EmptyMessage, SegmentedControl } from "./components";
 import type { PersonResult, ResultGrouping, ResultsState } from "./types";
 
@@ -7,21 +7,6 @@ const GROUPING_OPTIONS = [
   { value: "event", label: "By event" },
   { value: "competition", label: "By competition" },
 ] as const;
-
-/** Cutoff rounds share a name with the round they stand for. */
-const ROUND_NAMES: Record<string, string> = {
-  "0": "Qualification",
-  h: "Qualification",
-  "1": "First round",
-  d: "First round",
-  "2": "Second round",
-  e: "Second round",
-  "3": "Semi final",
-  g: "Semi final",
-  b: "B final",
-  c: "Final",
-  f: "Final",
-};
 
 function recordClass(record: string): string {
   if (record === "WR") return "bg-red-100 text-red-700";

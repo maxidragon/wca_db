@@ -1,3 +1,18 @@
+/** Cutoff rounds share a name with the round they stand for. */
+export const ROUND_NAMES: Record<string, string> = {
+  "0": "Qualification",
+  h: "Qualification",
+  "1": "First round",
+  d: "First round",
+  "2": "Second round",
+  e: "Second round",
+  "3": "Semi final",
+  g: "Semi final",
+  b: "B final",
+  c: "Final",
+  f: "Final",
+};
+
 const pad = (value: number) => String(value).padStart(2, "0");
 
 function formatTime(centiseconds: number): string {
@@ -47,14 +62,17 @@ export function formatResult(
   return formatTime(value);
 }
 
+const DATE = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
 export function formatDate(date: string | null): string {
   if (!date) return "";
-  return new Date(date).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
+  const value = new Date(date);
+  return Number.isNaN(value.getTime()) ? "Invalid Date" : DATE.format(value);
 }
 
 const MONTH = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
