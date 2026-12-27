@@ -74,8 +74,13 @@ export interface StatisticsFilters {
 // from compute_statistics_entries.sh, which the 503 names.
 async function tablesReady(pool: Pool, tables: string[]): Promise<boolean> {
   try {
+    const checks = tables.map((table) => {
+      const first = `(SELECT 1 FROM ${table} LIMIT 1)`;
+      // A small export can legitimately have no record markers.
+      return table === "statistics_records" ? `COALESCE(${first}, 1)` : first;
+    });
     const [[row]] = await pool.query<RowDataPacket[]>(
-      `SELECT ${tables.map((table) => `(SELECT 1 FROM ${table} LIMIT 1)`).join(" AND ")} AS ok`,
+      `SELECT ${checks.join(" AND ")} AS ok`,
     );
     return Boolean(row?.ok);
   } catch {
@@ -88,11 +93,15 @@ export function statisticsPlacesReady(pool: Pool): Promise<boolean> {
 export function personTablesReady(pool: Pool): Promise<boolean> {
   return tablesReady(pool, ["statistics_entries", "statistics_places"]);
 }
-export function statisticsTablesReady(pool: Pool): Promise<boolean> {
+export function profileTablesReady(pool: Pool): Promise<boolean> {
+  return tablesReady(pool, ["statistics_entries", "statistics_places", "statistics_competitions"]);
+}
+export function statisticsTablesReady(pool: Pool, statistic?: unknown): Promise<boolean> {
   return tablesReady(pool, [
     "statistics_entries",
     "statistics_event_bests",
     "statistics_places",
+    ...(statistic === "records-person" || statistic === "records-competition" ? ["statistics_records"] : []),
   ]);
 }
 
@@ -606,7 +615,7 @@ export function buildStatisticsQuery(
               `SUM(CASE WHEN COALESCE(r.regional_${type}_record,'') ${condition} THEN 1 ELSE 0 END)`,
           )
           .join("+");
-      const counts = `SELECT ${key}, ${recordSum("='WR'")} AS wr, ${recordSum("NOT IN ('','WR','NR')")} AS cr, ${recordSum("='NR'")} AS nr FROM results r ${rowJoins()} WHERE ${rowConditions({ extras: ["(r.regional_single_record<>'' OR r.regional_average_record<>'')"] })} GROUP BY ${key}`;
+      const counts = `SELECT ${key}, ${recordSum("='WR'")} AS wr, ${recordSum("NOT IN ('','WR','NR')")} AS cr, ${recordSum("='NR'")} AS nr FROM statistics_records r ${rowJoins()} WHERE ${rowConditions()} GROUP BY ${key}`;
       const scored = `SELECT records.*, wr*10+cr*5+nr AS score FROM (${counts}) records WHERE wr+cr+nr>0`;
       sql = competition
         ? withCompetitionNames(scored)

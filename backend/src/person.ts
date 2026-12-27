@@ -293,8 +293,7 @@ export function longestPersonalRecordStreak(
 }
 
 async function getCompetitions(pool: Pool, wcaId: string): Promise<PersonCompetition[]> {
-  // Aggregate the person's solves before joining all results at their competitions.
-  // A round is an event/round-type pair, counted once regardless of entrant count.
+  // Only personal rounds need a live count. Competition totals are shared by every entrant.
   const [[rows], [results]] = await Promise.all([
     pool.query<CompetitionRow[]>(
       `WITH mine AS (
@@ -306,17 +305,17 @@ async function getCompetitions(pool: Pool, wcaId: string): Promise<PersonCompeti
      )
      SELECT c.id, c.name, DATE_FORMAT(c.start_date, '%Y-%m-%d') AS start_date,
             c.city_name, c.venue, c.country_id, co.name AS country_name,
-            e.events, e.solves, e.attempts,
-            COUNT(DISTINCT r.event_id) AS total_events,
-            COUNT(DISTINCT CASE WHEN r.person_id = ? THEN r.event_id END,
-                           r.round_type_id) AS rounds,
-            COUNT(DISTINCT r.event_id, r.round_type_id) AS total_rounds,
-            COUNT(DISTINCT r.person_id) AS competitors
+            e.events, e.solves, e.attempts, personal.rounds,
+            totals.total_events, totals.total_rounds, totals.competitors
      FROM mine e
      JOIN competitions c ON c.id = e.competition_id
      JOIN countries co ON co.id = c.country_id
-     JOIN results r ON r.competition_id = c.id
-     GROUP BY c.id
+     JOIN statistics_competitions totals ON totals.competition_id = c.id
+     JOIN (
+       SELECT competition_id, COUNT(DISTINCT event_id, round_type_id) AS rounds
+       FROM results WHERE person_id = ?
+       GROUP BY competition_id
+     ) personal ON personal.competition_id = c.id
      ORDER BY c.start_date DESC, c.id DESC`,
       [wcaId, wcaId],
     ),

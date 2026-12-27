@@ -38,6 +38,7 @@ import {
   createStatisticsService,
   StatisticsInputError,
   personTablesReady,
+  profileTablesReady,
   statisticsPlacesReady,
   statisticsTablesReady,
 } from "./statistics";
@@ -102,7 +103,7 @@ app.get("/api/statistics/options", ensureAuthenticated, async (_req: Request, re
 });
 
 app.get("/api/statistics", ensureAuthenticated, async (req: Request, res: Response) => {
-  if (!(await statisticsTablesReady(pool))) {
+  if (!(await statisticsTablesReady(pool, req.query.statistic))) {
     return res.status(503).json({
       error: "Statistics entries not yet computed. Run backend/compute_statistics_entries.sh.",
     });
@@ -301,7 +302,7 @@ app.get("/api/person", ensureAuthenticated, async (req: Request, res: Response) 
     return res.status(400).json({ error: "Invalid WCA ID format (expected e.g. 2009ZEMD01)" });
   }
 
-  if (!(await personTablesReady(pool))) {
+  if (!(await profileTablesReady(pool))) {
     return res.status(503).json({
       error: "Statistics tables not yet computed. Run backend/compute_statistics_entries.sh.",
     });

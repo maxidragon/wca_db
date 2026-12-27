@@ -1,13 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# Builds the statistics' derived tables, statistics_entries, statistics_event_bests and
-# statistics_places, for an existing database. update_database.sh builds them as part of an
-# import, so a database that has been imported since the tables existed never needs this;
-# run it by hand for one that has not.
-#
-# --if-missing builds each only when it is absent or empty, which is what a deploy wants: the
-# first deploy of a table backfills it, every later one costs a query per table.
+# Backfill the tables used by Statistics and Person on an existing import.
+# Deploys use --if-missing to build only absent or empty tables. A database
+# with no record markers can have an empty statistics_records table.
 #
 # Usage: ./compute_statistics_entries.sh [--if-missing] [database]
 
@@ -31,12 +27,11 @@ DB_NAME="${1:-${DB_NAME:-wca}}"
 build() {
   local table="$1" file="$2" what="$3"
   if [ "$IF_MISSING" = "1" ]; then
-    # Counts as missing when the table is absent, which errors, or present but empty.
     local existing
-    existing="$(mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" \
-      -Nse "SELECT COUNT(*) FROM $table" 2>/dev/null || echo 0)"
-    if [ "${existing:-0}" -gt 0 ]; then
-      echo "$what already present in $DB_NAME ($existing rows), skipping."
+    if existing="$(mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" \
+      -Nse "SELECT 1 FROM $table LIMIT 1" 2>/dev/null)" &&
+      [[ -n "$existing" || "$table" = "statistics_records" ]]; then
+      echo "$what already present in $DB_NAME, skipping."
       return
     fi
   fi
@@ -50,3 +45,5 @@ build() {
 build statistics_entries statistics_entries.sql "statistics entries"
 build statistics_event_bests statistics_event_bests.sql "statistics event bests"
 build statistics_places statistics_places.sql "statistics places"
+build statistics_competitions statistics_competitions.sql "competition totals"
+build statistics_records statistics_records.sql "record results"

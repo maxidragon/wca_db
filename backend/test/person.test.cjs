@@ -8,7 +8,7 @@ const { getPersonProfile, getPersonResults } = require("../dist/person");
 // The derived tables are built from the statements that ship, so the profile is read from
 // the same tables an import produces rather than from a restatement of them.
 const buildStatisticsTables = async (target) => {
-  for (const name of ["statistics_entries.sql", "statistics_places.sql"]) {
+  for (const name of ["statistics_entries.sql", "statistics_places.sql", "statistics_competitions.sql"]) {
     const file = readFileSync(path.join(__dirname, "..", name), "utf8");
     for (const statement of file
       .split("\n")
