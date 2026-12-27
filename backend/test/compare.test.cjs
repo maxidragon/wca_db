@@ -3,7 +3,9 @@ const assert = require("node:assert/strict");
 const mysql = require("mysql2/promise");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
-const { CompareInputError, getComparison, parseCompareQuery } = require("../dist/compare");
+const {
+  CompareInputError, getComparison, getComparisonRounds, parseCompareQuery, parseCompareRoundsQuery,
+} = require("../dist/compare");
 
 const socket = process.env.TEST_DB_SOCKET;
 const database = `wca_compare_test_${process.pid}`;
@@ -128,6 +130,8 @@ after(async () => {
 const integration = (name, fn) => test(name, { skip: !socket }, fn);
 const compare = (query = {}) =>
   getComparison(pool, parseCompareQuery({ ids: `${ALICE},${BOB}`, ...query }));
+const roundsAt = (competition_id, query = {}) =>
+  getComparisonRounds(pool, parseCompareRoundsQuery({ ids: `${ALICE},${BOB}`, competition_id, ...query }));
 const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object[key]]));
 
 test("the query is normalised and its filters are optional", () => {
@@ -154,6 +158,61 @@ test("malformed input is rejected before any query runs", () => {
     { ids: `${ALICE},${BOB}`, event: "333'" },
   ])
     assert.throws(() => parseCompareQuery(query), CompareInputError, JSON.stringify(query));
+});
+
+test("rounds require a competition and valid comparison filters", () => {
+  const ids = `${ALICE},${BOB}`;
+  for (const competition_id of [undefined, "", ["Local2024"], "a".repeat(33), "x/y"]) {
+    assert.throws(() => parseCompareRoundsQuery({ ids, competition_id }), CompareInputError);
+  }
+  assert.throws(
+    () => parseCompareRoundsQuery({ ids, competition_id: "Local2024", event: "!" }),
+    CompareInputError,
+  );
+});
+
+integration("history lists only competitions shared by everyone, newest first, without round data", async () => {
+  const { competitions } = await compare();
+  assert.deepEqual(competitions.map((row) => row.id), [
+    "Linked2026", "Worlds2026", "Euro2025", "Nationals2025", "Local2024",
+  ]);
+  assert.deepEqual(competitions[4], {
+    id: "Local2024", name: "Local Open 2024", start_date: "2024-05-01",
+  });
+  const three = await compare({ ids: `${CARA},${ALICE},${BOB}` });
+  assert.deepEqual(three.competitions.map((row) => row.id), ["Nationals2025"]);
+  const filtered = await compare({ from: "2025-08-01", to: "2025-08-01", event: "222" });
+  assert.deepEqual(filtered.competitions, []);
+  const shared = await compare({ from: "2025-08-01", to: "2025-08-01", event: "444" });
+  assert.deepEqual(shared.competitions.map((row) => row.id), ["Euro2025"]);
+});
+
+integration("expanded results cover just that competition, in event and round order", async () => {
+  const { rounds } = await roundsAt("Local2024");
+  assert.deepEqual(rounds.map((row) => row.round_type_id), ["1", "f"]);
+  assert.deepEqual(rounds[0].results.find((r) => r.wca_id === ALICE), {
+    wca_id: ALICE, place: 1, best: 1000, average: 1100,
+  });
+  const worlds = await roundsAt("Worlds2026");
+  assert.deepEqual(worlds.rounds.map((r) => r.event_id), ["333", "222"]);
+  assert.deepEqual(worlds.rounds[0].results.map((r) => r.wca_id), [BOB]);
+  assert.deepEqual(worlds.rounds[1].results.find((r) => r.wca_id === ALICE), {
+    wca_id: ALICE, place: null, best: -2, average: -2,
+  });
+  const euro = await roundsAt("Euro2025", { event: "444" });
+  assert.deepEqual(euro.rounds.map((r) => r.event_id), ["444"]);
+  assert.ok(euro.rounds[0].results.every((r) => r.place === 1 && r.best === -1));
+  assert.deepEqual(await roundsAt("Euro2025", { to: "2025-07-31" }), { rounds: [] });
+  assert.deepEqual(await roundsAt("Unknown2025"), null);
+  assert.deepEqual(await roundsAt("Local2024", { ids: `${BOB},2025ZZZZ99` }), { missing: ["2025ZZZZ99"] });
+});
+
+integration("linked rounds show each result with the overall place", async () => {
+  const { rounds } = await roundsAt("Linked2026");
+  assert.deepEqual(rounds.map((row) => {
+    const result = row.results.find((r) => r.wca_id === ALICE);
+    return [row.linked, result.place, result.best];
+  }), [[true, 1, 800], [true, 1, 990]]);
 });
 
 integration("unknown WCA IDs are named", async () => {

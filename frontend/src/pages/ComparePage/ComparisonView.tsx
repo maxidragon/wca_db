@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { formatDate, formatResult } from "../../utils/results";
 import { Card, CompetitionLink, EmptyMessage } from "../PersonPage/components";
+import { leaders } from "./comparison";
+import PersonHeadings from "./PersonHeadings";
 import type {
   ComparedBest,
   ComparedPerson,
@@ -14,31 +16,6 @@ import type {
 const headClass = "bg-gray-50 text-xs uppercase text-gray-500";
 const labelClass = "sticky left-0 bg-white px-4 py-2 text-left font-normal text-gray-700";
 const leadClass = "bg-green-50 font-semibold text-green-800";
-
-/** Which values are the best of the row. None when everybody has the same. */
-function leaders(values: (number | null)[], lowest = false): boolean[] {
-  const known = values.filter((value) => value !== null);
-  if (known.length === 0) return values.map(() => false);
-  const best = lowest ? Math.min(...known) : Math.max(...known);
-  if (values.every((value) => value === best)) return values.map(() => false);
-  return values.map((value) => value === best);
-}
-
-function PersonHeadings({ persons }: { persons: ComparedPerson[] }) {
-  return persons.map((person) => (
-    <th key={person.wca_id} scope="col" className="px-3 py-2 text-right normal-case">
-      <Link
-        to={`/person?wca_id=${person.wca_id}`}
-        className="text-sm font-semibold text-blue-600 hover:underline"
-      >
-        {person.name}
-      </Link>
-      <span className="block font-normal whitespace-nowrap">
-        {person.wca_id} · {person.country_name}
-      </span>
-    </th>
-  ));
-}
 
 function Row({
   label,

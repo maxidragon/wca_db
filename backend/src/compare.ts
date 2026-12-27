@@ -96,6 +96,7 @@ export interface Comparison {
   events: { id: string; name: string }[];
   persons: ComparedPerson[];
   head_to_head: HeadToHead[];
+  competitions: { id: string; name: string; start_date: string }[];
 }
 
 function scalar(query: Record<string, unknown>, key: string): string {
@@ -136,6 +137,15 @@ export function parseCompareQuery(query: Record<string, unknown>): CompareInput 
   const event = scalar(query, "event") || null;
   if (event && !EVENT_ID_RE.test(event)) throw new CompareInputError("Unknown event");
   return { ids, from, to, event };
+}
+
+export function parseCompareRoundsQuery(query: Record<string, unknown>) {
+  const input = parseCompareQuery(query);
+  const competitionId = scalar(query, "competition_id");
+  if (!/^[a-zA-Z0-9]{1,32}$/.test(competitionId)) {
+    throw new CompareInputError("A valid competition_id is required");
+  }
+  return { ...input, competitionId };
 }
 
 interface ResultRow extends RowDataPacket {
@@ -337,6 +347,75 @@ function meet(
   };
 }
 
+async function lookupCompetitors(pool: Pool, ids: string[]) {
+  const [persons] = await pool.query<RowDataPacket[]>(
+    `SELECT p.wca_id, p.name, co.name AS country_name
+     FROM persons p JOIN countries co ON co.id = p.country_id
+     WHERE p.wca_id IN (?) AND p.sub_id = 1`,
+    [ids],
+  );
+  const missing = ids.filter((id) => !persons.some((person) => person.wca_id === id));
+  return { persons, missing };
+}
+
+interface ComparedRound {
+  round_id: number;
+  event_id: string;
+  round_type_id: string;
+  linked: boolean;
+  results: { wca_id: string; place: number | null; best: number; average: number }[];
+}
+
+/** Only the expanded competition. Keep each linked result visible with its overall place. */
+export async function getComparisonRounds(
+  pool: Pool,
+  { ids, competitionId, event, from, to }: ReturnType<typeof parseCompareRoundsQuery>,
+) {
+  const { missing } = await lookupCompetitors(pool, ids);
+  if (missing.length) return { missing };
+  const [[competition]] = await pool.query<RowDataPacket[]>(
+    "SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date FROM competitions WHERE id = ?",
+    [competitionId],
+  );
+  if (!competition) return null;
+  if ((from && competition.start_date < from) || (to && competition.start_date > to)) {
+    return { rounds: [] };
+  }
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT r.round_id, r.event_id, r.round_type_id, r.person_id, r.best, r.average,
+            rd.linked_round_id IS NOT NULL AS linked,
+            IF(rd.linked_round_id IS NULL, r.pos, r.global_pos) AS place
+     FROM results r
+     JOIN rounds rd ON rd.id = r.round_id
+     JOIN events e ON e.id = r.event_id
+     WHERE r.competition_id = ? AND r.person_id IN (?)${event ? " AND r.event_id = ?" : ""}
+     ORDER BY e.\`rank\`, r.event_id, rd.number, r.round_id`,
+    event ? [competitionId, ids, event] : [competitionId, ids],
+  );
+  const rounds = new Map<number, ComparedRound>();
+  for (const row of rows) {
+    let round = rounds.get(row.round_id);
+    if (!round) {
+      round = {
+        round_id: row.round_id,
+        event_id: row.event_id,
+        round_type_id: row.round_type_id,
+        linked: Boolean(row.linked),
+        results: [],
+      };
+      rounds.set(row.round_id, round);
+    }
+    round.results.push({
+      wca_id: row.person_id,
+      place: row.best === -2 ? null : row.place,
+      best: row.best,
+      average: row.average,
+    });
+  }
+  return { rounds: [...rounds.values()] };
+}
+
 /**
  * The competitors side by side, in the order asked for, over the competitions that started
  * within the timeframe. Names the WCA IDs nobody holds instead, if there are any.
@@ -348,13 +427,7 @@ export async function getComparison(
   pool: Pool,
   { ids, from, to, event }: CompareInput,
 ): Promise<Comparison | { missing: string[] }> {
-  const [persons] = await pool.query<RowDataPacket[]>(
-    `SELECT p.wca_id, p.name, co.name AS country_name
-     FROM persons p JOIN countries co ON co.id = p.country_id
-     WHERE p.wca_id IN (?) AND p.sub_id = 1`,
-    [ids],
-  );
-  const missing = ids.filter((id) => !persons.some((person) => person.wca_id === id));
+  const { persons, missing } = await lookupCompetitors(pool, ids);
   if (missing.length > 0) return { missing };
 
   const allTime = !from && !to;
@@ -508,6 +581,10 @@ export async function getComparison(
       .filter((row) => competedIn.has(row.id))
       .map((row) => ({ id: row.id, name: row.name })),
     persons: compared.map(({ person }) => person),
+    competitions: competitionRows
+      .filter(({ id }) => compared.every((entry) => entry.competitions.has(id)))
+      .map(({ id, name, start_date }) => ({ id, name, start_date }))
+      .sort((a, b) => b.start_date.localeCompare(a.start_date) || a.id.localeCompare(b.id)),
     head_to_head: compared.flatMap((first, index) =>
       compared.slice(index + 1).map((second) => meet(first, second, eventRank)),
     ),

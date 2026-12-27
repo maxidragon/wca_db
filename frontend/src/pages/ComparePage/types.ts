@@ -61,7 +61,22 @@ export interface HeadToHead extends Meetings {
   events: ({ event_id: string } & Meetings)[];
 }
 
+export interface ComparedCompetition {
+  id: string;
+  name: string;
+  start_date: string;
+}
+
+export interface ComparedRound {
+  round_id: number;
+  event_id: string;
+  round_type_id: string;
+  linked: boolean;
+  results: { wca_id: string; place: number | null; best: number; average: number }[];
+}
+
 export interface Comparison {
+  competitions: ComparedCompetition[];
   from: string | null;
   to: string | null;
   event: string | null;

@@ -9,7 +9,13 @@ import { getChain, competitionsTogether, podiumsTogether, staffedTogether } from
 import { createAchievementsService, searchCompetitions } from "./achievements";
 import { bestEverRanksReady, getBestEverRanks } from "./best_ever_ranks";
 import { getPersonProfile, getPersonResults } from "./person";
-import { CompareInputError, getComparison, parseCompareQuery } from "./compare";
+import {
+  CompareInputError,
+  getComparison,
+  getComparisonRounds,
+  parseCompareQuery,
+  parseCompareRoundsQuery,
+} from "./compare";
 import { createNemesesService, NEMESIS_REGIONS, type NemesisRegion } from "./nemeses";
 import { getWhatPlace, RESULT_TYPES, type ResultType } from "./what_place";
 import {
@@ -350,6 +356,22 @@ app.get("/api/compare", ensureAuthenticated, async (req: Request, res: Response)
     if (err instanceof CompareInputError) return res.status(400).json({ error: err.message });
     console.error("Compare query failed", err);
     res.status(500).json({ error: "Could not compare the competitors" });
+  }
+});
+
+app.get("/api/compare/rounds", ensureAuthenticated, async (req: Request, res: Response) => {
+  try {
+    const input = parseCompareRoundsQuery(req.query as Record<string, unknown>);
+    const result = await getComparisonRounds(pool, input);
+    if (!result) return res.status(404).json({ error: "Competition not found" });
+    if (result.missing) {
+      return res.status(404).json({ error: `WCA ID not found: ${result.missing.join(", ")}` });
+    }
+    res.json(result);
+  } catch (err: unknown) {
+    if (err instanceof CompareInputError) return res.status(400).json({ error: err.message });
+    console.error("Compare rounds query failed", err);
+    res.status(500).json({ error: "Could not load the rounds" });
   }
 });
 
