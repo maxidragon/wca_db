@@ -32,6 +32,12 @@ One competitor's year as one JSON document, for a separate app that shows it. Th
 - **The backup** runs outside this repository. The deploy only writes its settings to `backup.env` beside `.env`, from the `R2_*`, `BACKUP_AGE_RECIPIENT` and `BACKUP_HEALTHCHECK_URL` secrets, and skips it with a warning while `R2_BUCKET` is unset. Copy the file with `VACUUM INTO`, never with `cp`: the latest opens are in the `-wal` file beside it.
 - It needs Node 22.13 or newer, for `node:sqlite`.
 
+### Report performance
+
+Each report runs in a short-lived worker with a read-only SQLite connection. One transaction gives all counters the same snapshot while the main thread continues recording opens. Overlapping polls for one time zone share the running report. Different zones run in sequence. A later poll reads fresh counts.
+
+With 101,000 synthetic rows, five local reports took a median 1.10 s each in a worker versus 0.98 s inline. A 10 ms timer on the main thread kept firing during the reads (longest observed gap 97 ms). A covering index on year, person and opens reduced the inline read to 0.67 s, but increased the file from 523 to 1,021 pages and median insert/update times from 16/16 to 22/30 microseconds over 1,000 writes each. The counter keeps its original indexes so that reporting does not add work to every open.
+
 ### Opens from before the counter
 
 `import_wrapped_usage.js` adds them from the web server's access logs in the "combined" format, read on standard input. Run it as the user the backend runs as, or the backend may not be able to write to the file afterwards, and only once the backend has started with `WRAPPED_USAGE_DB` set. It takes only opens from before that start, so nothing is counted twice, and it can be repeated.
