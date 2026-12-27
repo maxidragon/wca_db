@@ -57,13 +57,13 @@ test("only a year that was really opened counts", () => {
   }
 });
 
-test("somebody opened many times is one person", () => {
+test("somebody opened many times is one person", async () => {
   const now = at("2026-12-25T20:10:00Z");
   store.record(ADA, at("2026-12-25T19:05:00Z"));
   store.record(ADA, at("2026-12-25T19:50:00Z"));
   store.record({ ...ADA, year: 2025 }, at("2026-12-25T20:01:00Z"));
   store.record(BEN, at("2026-12-25T20:02:00Z"));
-  assert.deepEqual(store.summary("UTC", now), {
+  assert.deepEqual(await store.summary("UTC", now), {
     since: "2026-12-25T19:00:00.000Z",
     total: { people: 2, opens: 4 },
     today: { people: 2, opens: 4 },
@@ -80,12 +80,12 @@ test("somebody opened many times is one person", () => {
   });
 });
 
-test("a day begins at midnight where the reader is", () => {
+test("a day begins at midnight where the reader is", async () => {
   const now = at("2026-12-25T23:30:00Z");
   store.record(ADA, at("2026-12-25T22:30:00Z"));
   store.record(BEN, at("2026-12-25T23:10:00Z"));
-  assert.deepEqual(store.summary("UTC", now).today, { people: 2, opens: 2 });
-  const warsaw = store.summary("Europe/Warsaw", now);
+  assert.deepEqual((await store.summary("UTC", now)).today, { people: 2, opens: 2 });
+  const warsaw = await store.summary("Europe/Warsaw", now);
   assert.deepEqual(warsaw.today, { people: 1, opens: 1 });
   assert.deepEqual(
     warsaw.days.map(({ date }) => date),
@@ -93,33 +93,33 @@ test("a day begins at midnight where the reader is", () => {
   );
 });
 
-test("a file without opens has an empty summary", () => {
-  const summary = store.summary("UTC");
+test("a file without opens has an empty summary", async () => {
+  const summary = await store.summary("UTC");
   assert.equal(summary.since, null);
   assert.deepEqual(summary.total, { people: 0, opens: 0 });
   assert.deepEqual(summary.today, { people: 0, opens: 0 });
   assert.deepEqual(summary.hours, []);
 });
 
-test("the hours go back seven days, the total to the beginning", () => {
+test("the hours go back seven days, the total to the beginning", async () => {
   store.record(ADA, at("2026-12-01T12:00:00Z"));
   store.record(BEN, at("2026-12-25T12:00:00Z"));
-  const summary = store.summary("UTC", at("2026-12-25T13:00:00Z"));
+  const summary = await store.summary("UTC", at("2026-12-25T13:00:00Z"));
   assert.equal(summary.hours.length, 1);
   assert.equal(summary.total.people, 2);
 });
 
-test("the days go back thirty, and none is listed in part", () => {
+test("the days go back thirty, and none is listed in part", async () => {
   store.record(ADA, at("2026-11-25T20:00:00Z"));
   store.record(ADA, at("2026-11-26T08:00:00Z"));
   store.record(ADA, at("2026-12-25T08:00:00Z"));
   assert.deepEqual(
-    store.summary("UTC", at("2026-12-25T13:00:00Z")).days.map(({ date }) => date),
+    (await store.summary("UTC", at("2026-12-25T13:00:00Z"))).days.map(({ date }) => date),
     ["2026-12-25", "2026-11-26"],
   );
 });
 
-test("an import adds only what came before the counter, however often it runs", () => {
+test("an import adds only what came before the counter, however often it runs", async () => {
   const opens = [
     { ...ADA, at: at("2026-12-25T18:10:00Z") },
     { ...ADA, at: at("2026-12-25T18:20:00Z") },
@@ -132,15 +132,15 @@ test("an import adds only what came before the counter, however often it runs", 
   assert.equal(store.importOpens(opens), 2);
   // By then the older log is gone.
   assert.equal(store.importOpens(opens.slice(1)), 1);
-  assert.deepEqual(store.summary("UTC", at("2026-12-25T19:00:00Z")).total, { people: 2, opens: 3 });
+  assert.deepEqual((await store.summary("UTC", at("2026-12-25T19:00:00Z"))).total, { people: 2, opens: 3 });
 });
 
-test("a restart keeps the opens and the time the counter started", () => {
+test("a restart keeps the opens and the time the counter started", async () => {
   store.record(ADA);
   store.close();
   store = openUsageStore(file, { live: true });
   assert.equal(store.liveSince(), at("2026-12-25T18:30:00.500Z"));
-  assert.equal(store.summary("UTC").total.opens, 1);
+  assert.equal((await store.summary("UTC")).total.opens, 1);
 });
 
 const line = (time, request, status) =>
@@ -165,12 +165,12 @@ function runImport(input, database) {
   });
 }
 
-test("the import script reads logs from its input", () => {
+test("the import script reads logs from its input", async () => {
   const log = line("25/Dec/2026:10:00:01 +0100", "GET /server/api/wrapped/2025ADAA01/2026", 200);
   const run = runImport(`${log}\n`, file);
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /1 opens in the logs, 1 of them/);
-  assert.equal(store.summary("UTC").total.people, 1);
+  assert.equal((await store.summary("UTC")).total.people, 1);
 });
 
 test("the import script fails on logs without opens, and before the backend has run", () => {
@@ -218,7 +218,7 @@ test("the endpoint counts the years it answers with, cached ones too", () =>
     const headers = { "If-None-Match": first.headers.get("etag"), "Cache-Control": "max-age=0" };
     assert.equal((await get("/api/wrapped/2025ADAA01/2026", null, headers)).status, 304);
     assert.equal((await get("/api/wrapped/2025BENB01/2026")).status, 404);
-    assert.deepEqual(store.summary("UTC").total, { people: 1, opens: 2 });
+    assert.deepEqual((await store.summary("UTC")).total, { people: 1, opens: 2 });
   }));
 
 test("a year opens even when it cannot be counted", async () => {
@@ -277,3 +277,30 @@ test("without a file the counts are unavailable", () =>
       delete process.env.WRAPPED_USAGE_WCA_ID;
     }
   }));
+
+test("the reader sees live and imported opens for one person in one hour", async () => {
+  const now = at("2026-12-25T18:55:00Z");
+  store.record(ADA, now);
+  store.importOpens([{ ...ADA, at: now - 40 * 60_000 }]);
+  const summary = await store.summary("UTC", now);
+  assert.deepEqual(summary.total, { people: 1, opens: 2 });
+  assert.deepEqual(summary.this_hour, summary.total);
+  assert.deepEqual(summary.years, [{ year: 2026, ...summary.total }]);
+});
+
+test("overlapping polls share one report and later polls read fresh counts", async () => {
+  let reads = 0;
+  const handler = getUsage({ summary: zone => { reads++; return store.summary(zone); } });
+  const poll = async (time_zone) => {
+    let result;
+    await handler({ query: { time_zone } }, { set() { return this; }, json(value) { result = value; } });
+    return result;
+  };
+  const [first, second, other] = await Promise.all([poll("UTC"), poll("UTC"), poll("Europe/Warsaw")]);
+  assert.equal(first, second);
+  assert.deepEqual(first, other);
+  assert.equal(reads, 2);
+  store.record(ADA);
+  assert.equal((await poll("UTC")).total.people, 1);
+  assert.equal(reads, 3);
+});

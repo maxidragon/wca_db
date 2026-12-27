@@ -1,14 +1,11 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
+import { Worker } from "node:worker_threads";
 import type { DatabaseSync } from "node:sqlite";
 import { WRAPPED_YEARS } from "./wrapped/years";
 
-const HOUR_MS = 3_600_000;
+export const HOUR_MS = 3_600_000;
 /** How long another process may hold the file before a write gives up: it blocks every request. */
-const BUSY_TIMEOUT_MS = 500;
-/** What the hourly chart can show. */
-const HOURS_LISTED = 7 * 24;
-const DAYS_LISTED = 30;
-
+export const BUSY_TIMEOUT_MS = 500;
 const OPEN_PATH_RE = /\/api\/wrapped\/(\d{4}[A-Z]{4}\d{2})\/(\d{4})\/?(?:\?.*)?$/i;
 
 export interface Open {
@@ -27,7 +24,7 @@ export function openedYear(method: string, url: string, status: number): Open | 
   return { personId: match[1].toUpperCase(), year: Number(match[2]) };
 }
 
-interface Count {
+export interface Count {
   /** Different WCA IDs whose year was opened. */
   people: number;
   opens: number;
@@ -51,7 +48,7 @@ export interface UsageStore {
   record(open: Open, at?: number): void;
   /** Adds what the logs hold from before the counter started. Safe to repeat. */
   importOpens(opens: Iterable<Open & { at: number }>): number;
-  summary(timeZone: string, now?: number): UsageSummary;
+  summary(timeZone: string, now?: number): Promise<UsageSummary>;
   /** When the counter started, or null when the backend has not run with this file yet. */
   liveSince(): number | null;
   close(): void;
@@ -96,26 +93,8 @@ export function openUsageStore(file: string, { live = false, now = Date.now() } 
     `INSERT INTO opens (hour, person_id, year, imported, opens) VALUES (?, ?, ?, 1, ?)
      ON CONFLICT DO UPDATE SET opens = MAX(opens, excluded.opens)`
   );
-  const countBetween = db.prepare(
-    `SELECT COUNT(DISTINCT person_id) AS people, COALESCE(SUM(opens), 0) AS opens
-     FROM opens WHERE hour >= ? AND hour < ?`
-  );
-  const byHour = db.prepare(
-    `SELECT hour, COUNT(DISTINCT person_id) AS people, SUM(opens) AS opens
-     FROM opens WHERE hour >= ? GROUP BY hour ORDER BY hour`
-  );
-  const byYear = db.prepare(
-    `SELECT year, COUNT(DISTINCT person_id) AS people, SUM(opens) AS opens
-     FROM opens GROUP BY year ORDER BY year DESC`
-  );
-  const hoursSince = db.prepare("SELECT DISTINCT hour FROM opens WHERE hour >= ? ORDER BY hour");
-  const firstHour = db.prepare("SELECT MIN(hour) AS hour FROM opens");
   const startOfLive = db.prepare("SELECT at FROM live_since");
 
-  const between = (from: number, to: number) => {
-    const { people, opens } = countBetween.get(from, to) as unknown as Count;
-    return { people, opens };
-  };
   const liveSince = () => (startOfLive.get() as { at: number } | undefined)?.at ?? null;
 
   return {
@@ -155,39 +134,16 @@ export function openUsageStore(file: string, { live = false, now = Date.now() } 
     },
 
     summary(timeZone, now = Date.now()) {
-      const dayOf = dayIn(timeZone);
-      const hour = Math.floor(now / HOUR_MS);
-      const today = dayOf(now);
-      const first = (firstHour.get() as { hour: number | null }).hour;
-
-      // The hours of a day follow one another, so its first and last one say where it is.
-      const days = new Map<string, { from: number; to: number }>();
-      const oldest = hour - DAYS_LISTED * 24;
-      for (const { hour } of hoursSince.all(oldest) as { hour: number }[]) {
-        const date = dayOf(hour * HOUR_MS);
-        // Reached only in part.
-        if (date === dayOf(oldest * HOUR_MS)) continue;
-        const day = days.get(date);
-        if (day) day.to = hour + 1;
-        else days.set(date, { from: hour, to: hour + 1 });
-      }
-      const counted = [...days]
-        .map(([date, { from, to }]) => ({ date, ...between(from, to) }))
-        .reverse();
-
-      return {
-        since: first === null ? null : startOf(first),
-        total: between(0, Number.MAX_SAFE_INTEGER),
-        today: withoutDate(counted.find(({ date }) => date === today)),
-        this_hour: between(hour, hour + 1),
-        hours: (byHour.all(hour - HOURS_LISTED + 1) as unknown as ({ hour: number } & Count)[]).map(
-          ({ hour, people, opens }) => ({ start: startOf(hour), people, opens })
-        ),
-        days: counted,
-        years: (byYear.all() as unknown as ({ year: number } & Count)[]).map(
-          ({ year, people, opens }) => ({ year, people, opens })
-        ),
-      };
+      return new Promise<UsageSummary>((resolve, reject) => {
+        const worker = new Worker(require.resolve("./wrapped_usage_worker"), {
+          workerData: { file, timeZone, now },
+        });
+        worker.once("message", resolve);
+        worker.once("error", reject);
+        worker.once("exit", (code) => {
+          if (code !== 0) reject(new Error(`Usage worker exited with code ${code}`));
+        });
+      });
     },
 
     liveSince,
@@ -195,15 +151,8 @@ export function openUsageStore(file: string, { live = false, now = Date.now() } 
   };
 }
 
-const startOf = (hour: number) => new Date(hour * HOUR_MS).toISOString();
-
-const withoutDate = (count: Count | undefined): Count => ({
-  people: count?.people ?? 0,
-  opens: count?.opens ?? 0,
-});
-
 /** The date of a moment in a time zone, as 2026-12-31. Throws a RangeError on an unknown zone. */
-function dayIn(timeZone: string): (at: number) => string {
+export function dayIn(timeZone: string): (at: number) => string {
   const format = new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",
@@ -262,14 +211,23 @@ export function ensureUsageViewer(req: Request, res: Response, next: NextFunctio
 }
 
 export function getUsage(store: UsageStore | null): RequestHandler {
-  return (req, res) => {
+  // Share overlapping polls. A single reader at a time keeps concurrent tabs bounded.
+  const pending = new Map<string, Promise<UsageSummary>>();
+  let ready = Promise.resolve();
+  return async (req, res) => {
     if (!store) return res.status(503).json({ error: "Opens of Wrapped are not being counted." });
     const timeZone = req.query.time_zone ?? "UTC";
     if (typeof timeZone !== "string" || !isTimeZone(timeZone)) {
       return res.status(400).json({ error: "Expected a time zone, such as Europe/Warsaw." });
     }
     try {
-      res.set("Cache-Control", "no-store").json(store.summary(timeZone));
+      let work = pending.get(timeZone);
+      if (!work) {
+        work = ready.then(() => store.summary(timeZone)).finally(() => pending.delete(timeZone));
+        pending.set(timeZone, work);
+        ready = work.then(() => {}, () => {});
+      }
+      res.set("Cache-Control", "no-store").json(await work);
     } catch (error) {
       console.error("Reading the opens of wrapped failed", error);
       res.status(503).json({ error: "The usage of Wrapped is unavailable. Please try again later." });
