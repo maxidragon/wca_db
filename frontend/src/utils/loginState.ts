@@ -2,10 +2,10 @@ export const LOGIN_PATH = "/auth/login";
 const PENDING_LOGIN = "wcaPendingLogin";
 
 // Keep the shared link in this tab. Only the random state travels through WCA.
-export function startLogin(storage: Storage, page: URL): string {
+export function startLogin(storage: Storage, page: URL, remember = false): string {
   const state = crypto.randomUUID();
   const returnPath = page.pathname === LOGIN_PATH ? "/" : page.pathname + page.search + page.hash;
-  storage.setItem(PENDING_LOGIN, JSON.stringify({ state, returnPath }));
+  storage.setItem(PENDING_LOGIN, JSON.stringify({ state, returnPath, remember }));
   return state;
 }
 
@@ -23,5 +23,5 @@ export function consumeLogin(storage: Storage, callback: URL) {
   if (callback.searchParams.has("error") || codes.length !== 1 || !codes[0]) return null;
   const returnPath: unknown = pending.returnPath;
   if (typeof returnPath !== "string" || !/^\/(?![/\\])/.test(returnPath)) return null;
-  return { code: codes[0], returnPath };
+  return { code: codes[0], returnPath, remember: pending.remember === true };
 }

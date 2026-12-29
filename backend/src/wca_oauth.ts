@@ -1,6 +1,7 @@
-import { Request, Response, NextFunction } from "express"
+import { Request, Response, NextFunction, Router } from "express"
 import jwt from "jsonwebtoken"
 import { timingSafeEqual } from "node:crypto"
+import { clearSession, sessionCookie, setSession, SESSION_SECONDS, trustedBrowserRequest } from "./web_session"
 import { jwtSecret } from "./jwt_secret"
 
 const WCA_ORIGIN = process.env.WCA_ORIGIN || "https://www.worldcubeassociation.org"
@@ -33,34 +34,42 @@ interface WcaUserInfo {
  */
 const WRAPPED_AUDIENCE = "wrapped"
 
-/** Where the WCA sends people back to on this site, whatever its origin: see `App.tsx`. */
-const SITE_LOGIN_PATH = "/auth/login"
+export const webAuth = Router()
+webAuth.use((req, res, next) => {
+  res.set("Cache-Control", "private, no-store")
+  if (!trustedBrowserRequest(req)) return res.status(403).json({ error: "Forbidden" })
+  next()
+})
 
-/**
- * Takes only codes issued for the login page of this site. The wrapped page uses the same WCA
- * application, so without this a code read from its address would buy a session for everything.
- */
-export async function loginWithWca(req: Request, res: Response, _next: NextFunction) {
-  const redirectUri = req.body?.redirectUri
-  if (redirectUri && !isSiteLogin(redirectUri)) {
+webAuth.post("/wca/login", (req, res) => {
+  // Wrapped uses the same WCA application, with its own redirect address.
+  if (req.body?.redirectUri !== req.headers.origin + "/auth/login") {
     return res.status(400).json({ message: "Not a redirect address of this site" })
   }
   return logIn(req, res, {})
-}
+})
+
+webAuth.get("/session", (req, res) => {
+  const user = siteUser(sessionCookie(req))
+  if (!user) return res.status(401).json({ error: "Unauthorized" })
+  const { wcaUserId, wcaId, username, avatarUrl, roles } = user
+  res.json({ userInfo: { wcaUserId, wcaId, username, avatarUrl, roles } })
+})
+
+webAuth.post("/logout", (_req, res) => {
+  clearSession(res)
+  res.sendStatus(204)
+})
 
 export async function loginToWrapped(req: Request, res: Response) {
+  res.set("Cache-Control", "private, no-store")
   return logIn(req, res, { audience: WRAPPED_AUDIENCE })
-}
-
-function isSiteLogin(redirectUri: unknown): boolean {
-  if (typeof redirectUri !== "string" || !URL.canParse(redirectUri)) return false
-  return new URL(redirectUri).pathname === SITE_LOGIN_PATH
 }
 
 async function logIn(req: Request, res: Response, session: { audience?: string }) {
   try {
     const { code, redirectUri } = req.body ?? {}
-    if (!code || !redirectUri) {
+    if (typeof code !== "string" || !code || !redirectUri) {
       return res.status(400).json({ message: "Missing code or redirectUri" })
     }
 
@@ -80,7 +89,7 @@ async function logIn(req: Request, res: Response, session: { audience?: string }
 
     const tokenData = (await tokenResponse.json()) as TokenResponse
     if (!tokenResponse.ok || !tokenData.access_token) {
-      return res.status(500).json({ message: "Error logging in with WCA", details: tokenData })
+      return res.status(500).json({ message: "Error logging in with WCA" })
     }
 
     const userInfoResponse = await fetch(`${WCA_ORIGIN}/api/v0/me`, {
@@ -88,7 +97,7 @@ async function logIn(req: Request, res: Response, session: { audience?: string }
     })
     const userInfo = (await userInfoResponse.json()) as WcaUserInfo
 
-    if (!userInfo.me) {
+    if (!userInfoResponse.ok || !userInfo.me) {
       return res.status(500).json({ message: "Failed to fetch WCA user info" })
     }
 
@@ -101,14 +110,12 @@ async function logIn(req: Request, res: Response, session: { audience?: string }
       roles: [] as string[],
     }
 
-    const token = jwt.sign(payload, JWT_SECRET, { ...session, expiresIn: "7d" })
+    const token = jwt.sign(payload, JWT_SECRET, { ...session, expiresIn: SESSION_SECONDS })
 
-    return res.status(200).json({
-      token,
-      userInfo: payload,
-    })
-  } catch (err) {
-    console.error(err)
+    if (session.audience === WRAPPED_AUDIENCE) return res.json({ token, userInfo: payload })
+    setSession(res, token, req.body.remember)
+    return res.json({ userInfo: payload })
+  } catch {
     res.status(500).json({ message: "Unexpected error during WCA login" })
   }
 }
@@ -128,25 +135,37 @@ function isServiceToken(token: string): boolean {
   return given.length === expected.length && timingSafeEqual(given, expected)
 }
 
-export function ensureAuthenticated(req: Request, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization
-  if (!authHeader) return res.status(401).json({ error: "Unauthorized" })
-  const token = authHeader.split(" ")[1] ?? ""
-  if (isServiceToken(token)) {
-    // The service token is read-only and has no WCA user behind it.
-    if (req.method !== "GET") return res.status(403).json({ error: "Forbidden" })
-    ;(req as any).user = SERVICE_USER
-    return next()
-  }
+function siteUser(token?: string) {
+  if (!token) return null
   try {
     const decoded = jwt.verify(token, JWT_SECRET)
     // A session with an audience is for another site.
-    if (typeof decoded === "string" || decoded.aud !== undefined) {
-      return res.status(401).json({ error: "Invalid token" })
-    }
-    ;(req as any).user = decoded
-    next()
-  } catch (err) {
-    return res.status(401).json({ error: "Invalid token" })
+    if (typeof decoded === "string" || decoded.aud !== undefined) return null
+    return decoded
+  } catch {
+    return null
   }
+}
+
+export function ensureAuthenticated(req: Request, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization
+  // Explicit credentials take precedence. A service request must never inherit a user's rights.
+  let token: string | undefined
+  if (authHeader !== undefined) {
+    token = /^Bearer (\S+)$/i.exec(authHeader)?.[1]
+    if (token && isServiceToken(token)) {
+      if (req.method !== "GET") return res.status(403).json({ error: "Forbidden" })
+      req.user = SERVICE_USER
+      return next()
+    }
+  } else {
+    token = sessionCookie(req)
+    if (!token) return res.status(401).json({ error: "Unauthorized" })
+    res.set("Cache-Control", "private, no-store")
+    if (!trustedBrowserRequest(req)) return res.status(403).json({ error: "Forbidden" })
+  }
+  const user = siteUser(token)
+  if (!user) return res.status(401).json({ error: "Invalid token" })
+  req.user = user
+  return next()
 }

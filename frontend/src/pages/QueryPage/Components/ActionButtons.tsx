@@ -2,7 +2,6 @@ import { BiTrash, BiShareAlt, BiDownload } from "react-icons/bi";
 import type { QueryResultRow } from "../QueryPage";
 
 interface ActionButtonsProps {
-  token: string | null;
   isLoading: boolean;
   page: number;
   pageSize: number;
@@ -23,7 +22,6 @@ interface ActionButtonsProps {
 
 const ActionButtons = (
     {
-        token,
         isLoading,
         page,
         pageSize,
@@ -47,7 +45,7 @@ const ActionButtons = (
       <button
         className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:bg-gray-400 disabled:cursor-not-allowed cursor-pointer"
         onClick={() => handleExecute(1)}
-        disabled={!token || isLoading}
+        disabled={isLoading}
         title="Ctrl+Enter"
       >
         {isLoading ? "Loading..." : "Execute"}
@@ -55,14 +53,14 @@ const ActionButtons = (
       <button
         className="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         onClick={() => handleExecute(page - 1)}
-        disabled={page <= 1 || !token || isLoading}
+        disabled={page <= 1 || isLoading}
       >
         Previous
       </button>
       <button
         className="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         onClick={() => handleExecute(page + 1)}
-        disabled={page * pageSize >= total || !token || isLoading}
+        disabled={page * pageSize >= total || isLoading}
       >
         Next
       </button>
@@ -92,7 +90,7 @@ const ActionButtons = (
       <button
         className="px-4 py-2 bg-gray-700 text-white rounded hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1"
         onClick={handleExport}
-        disabled={!canExport || !token || isLoading || isExporting}
+        disabled={!canExport || isLoading || isExporting}
         title="Download every row of the last executed query as CSV"
       >
         <BiDownload />

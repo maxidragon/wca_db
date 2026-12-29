@@ -54,6 +54,12 @@ The backend signs login sessions with `JWT_SECRET`. Set it to a private random v
 With the setting empty or left at the old example value, `npm run dev` generates a temporary
 key. Logins then survive automatic reloads and expire when you restart `npm run dev`.
 
+The site uses a session cookie by default. Select **Keep me signed in for 7 days on this device**
+when logging in to keep the cookie across browser sessions. Logging out removes it.
+For local HTTP development, use `npm run dev` with the same loopback hostname for the frontend
+and backend. Production serves the API over HTTPS under `/server`. Set `FRONTEND_ORIGIN` to the
+site's HTTPS origin or leave it empty for same-origin requests behind that proxy.
+
 ## Tests
 
 ```sh

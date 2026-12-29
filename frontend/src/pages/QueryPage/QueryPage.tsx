@@ -8,10 +8,6 @@ import { VscAdd, VscChromeClose } from "react-icons/vsc";
 import toast from "react-hot-toast";
 import ActionButtons from "./Components/ActionButtons";
 
-interface QueryPageProps {
-  token: string | null;
-}
-
 /** A row of whatever the user's own SELECT returned: its columns are known only at runtime. */
 export type QueryResultRow = Record<string, unknown>;
 
@@ -28,7 +24,7 @@ type Suggestion = NonNullable<
 // query with its own LIMIT is its row count, so it must not be sent back as the next request's.
 const PAGE_SIZE = 20;
 
-const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
+const QueryPage: React.FC = () => {
   const monaco = useMonaco();
   const [searchParams] = useSearchParams();
   // A shared link only fills the Sandbox: it never runs the query, which can be heavy and is
@@ -272,7 +268,7 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
   };
 
   const handleExecute = async (newPage = 1) => {
-    if (!query.trim() || !token) return;
+    if (!query.trim()) return;
     let finalQuery = query;
     params.forEach((p) => {
       const value = paramValues[p] ?? "";
@@ -309,7 +305,7 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
   };
 
   const handleExport = async () => {
-    if (!executedQuery || !token) return;
+    if (!executedQuery) return;
     try {
       setIsExporting(true);
       const res = await backendRequest("api/query/export", "POST", true, {
@@ -368,12 +364,6 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
 
   return (
     <div className="max-w-6xl mx-auto p-4">
-      {!token && (
-        <p className="mb-3 text-red-500 font-medium">
-          You must be logged in to execute any queries.
-        </p>
-      )}
-
       <div className="flex gap-2 mb-4 overflow-x-auto">
         <div
           className={`flex line-clamp-1 min-w-max max-h-10 px-4 py-2 bg-gray-400 rounded cursor-pointer ${
@@ -512,7 +502,6 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
       )}
 
       <ActionButtons
-        token={token}
         isLoading={isLoading}
         page={page}
         pageSize={pageSize}

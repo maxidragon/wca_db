@@ -14,6 +14,14 @@ The **Sandbox** tab is a scratch query. **+** adds a saved query, kept in the br
 
 When you start a WCA login, the tab saves the return link with a fresh random OAuth `state`. Only the state travels to WCA. At `/auth/login` the site checks that state against the tab's latest login and consumes it before exchanging the code. If you open the callback in another tab without that state or reload a used callback, start a new login.
 
+The tab keeps your **Keep me signed in for 7 days on this device** choice with that login attempt. The default is off. The site removes old login tokens and profiles from local storage, so users of the previous login need to sign in again. Saved queries and qualification views stay in place.
+
+### Browser sessions
+
+`POST /auth/wca/login` takes `code`, the exact site `redirectUri` ending in `/auth/login`, and an optional boolean `remember`. It returns `{ userInfo }` and sets a host-only, HttpOnly cookie with SameSite=Lax. In production the cookie is Secure with path `/server`. Only `remember: true` sets a persistent cookie for seven days. The signed session expires after seven days in either case. Refreshing a page reads the profile from `GET /auth/session` without extending the session. `POST /auth/logout` clears the cookie. A previously copied token remains valid until expiry.
+
+The browser sends credentials and `X-WCA-DB: browser` with API requests. Cookie requests require this custom header, and writes also require a trusted Origin. Tabs notify each other when the login changes and fetch the current profile from the backend. The API still accepts existing WCA bearer tokens and GET-only service tokens.
+
 ## What a query may do
 
 A query must start with `SELECT`, `WITH` (followed somewhere by `SELECT`), `DESC` or `DESCRIBE`. Checking the first word is a convenience, not the security boundary; the database is.

@@ -108,7 +108,7 @@ export interface NavbarUserInfo {
 }
 
 interface NavbarProps {
-  userInfo: NavbarUserInfo | null;
+  userInfo: NavbarUserInfo | null | undefined;
   onLogin: () => void;
   onLogout: () => void;
 }
@@ -162,12 +162,12 @@ const Navbar = ({ userInfo, onLogin, onLogout }: NavbarProps) => {
                   Logout
                 </button>
               </>
-            ) : (
+            ) : userInfo === null && (
               <button
                 onClick={onLogin}
                 className="px-3 py-1.5 bg-blue-500 text-white text-sm rounded hover:bg-blue-600 cursor-pointer"
               >
-                Login with WCA
+                Login options
               </button>
             )}
           </div>
@@ -231,12 +231,12 @@ const Navbar = ({ userInfo, onLogin, onLogout }: NavbarProps) => {
                   Logout
                 </button>
               </div>
-            ) : (
+            ) : userInfo === null && (
               <button
                 onClick={() => { onLogin(); setMenuOpen(false); }}
                 className="w-full px-3 py-2 bg-blue-500 text-white text-sm rounded hover:bg-blue-600 cursor-pointer"
               >
-                Login with WCA
+                Login options
               </button>
             )}
           </div>
