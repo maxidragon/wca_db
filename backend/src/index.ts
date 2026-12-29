@@ -94,6 +94,11 @@ const getNemeses = createNemesesService(pool);
 const achievementsService = createAchievementsService(pool);
 const upcomingCompetitionsService = createUpcomingCompetitionsService(pool);
 
+function sendInternalError(res: Response, message: string, err: unknown) {
+  console.error(message, err);
+  res.status(500).json({ error: message });
+}
+
 app.get("/api/statistics/options", ensureAuthenticated, async (_req: Request, res: Response) => {
   try {
     res.json(await statisticsService.options());
@@ -128,8 +133,8 @@ app.get("/api/metadata", async (req: Request, res: Response) => {
     } else {
       res.status(404).json({ error: "No export metadata found" });
     }
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    sendInternalError(res, "Could not load export metadata", err);
   }
 });
 
@@ -140,8 +145,8 @@ app.get(
     if (!queryPool) return res.status(503).json({ error: QUERY_TOOL_UNAVAILABLE });
     try {
       res.json(await getSchema(queryPool));
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
+    } catch (err) {
+      sendInternalError(res, "Could not load the database schema", err);
     }
   }
 );
@@ -211,8 +216,8 @@ app.get("/api/relations", ensureAuthenticated, async (req: Request, res: Respons
     }
 
     res.json({ chain: chainData, connections });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    sendInternalError(res, "Could not load the relation", err);
   }
 });
 
@@ -260,8 +265,8 @@ app.get("/api/competitions-together", ensureAuthenticated, async (req: Request, 
       delegated,
       organized,
     });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    sendInternalError(res, "Could not load shared competitions", err);
   }
 });
 
@@ -287,8 +292,8 @@ app.get("/api/best-ever-ranks", ensureAuthenticated, async (req: Request, res: R
       return res.status(404).json({ error: "WCA ID not found" });
     }
     res.json(ranks);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    sendInternalError(res, "Could not load the best ever ranks", err);
   }
 });
 
@@ -314,8 +319,8 @@ app.get("/api/person", ensureAuthenticated, async (req: Request, res: Response) 
       return res.status(404).json({ error: "WCA ID not found" });
     }
     res.json(profile);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    sendInternalError(res, "Could not load the competitor profile", err);
   }
 });
 
@@ -335,8 +340,8 @@ app.get("/api/person/results", ensureAuthenticated, async (req: Request, res: Re
       return res.status(404).json({ error: "WCA ID not found" });
     }
     res.json({ results });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    sendInternalError(res, "Could not load the competitor results", err);
   }
 });
 
@@ -454,8 +459,8 @@ app.get("/api/competitions/search", ensureAuthenticated, async (req: Request, re
   try {
     const withQualifications = req.query.with_qualifications === "1";
     res.json({ competitions: await searchCompetitions(pool, query, withQualifications) });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    sendInternalError(res, "Could not search competitions", err);
   }
 });
 
@@ -555,8 +560,8 @@ app.get("/api/achievements", ensureAuthenticated, async (req: Request, res: Resp
       return res.status(404).json({ error: "Competition not found" });
     }
     res.json(achievements);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    sendInternalError(res, "Could not load achievements", err);
   }
 });
 
