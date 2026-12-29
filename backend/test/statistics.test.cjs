@@ -30,6 +30,7 @@ const buildStatisticsEntries = async (target) => {
     "statistics_places.sql",
     "statistics_competitions.sql",
     "statistics_records.sql",
+    "statistics_rosters.sql",
   ]) {
     const file = readFileSync(path.join(__dirname, "..", name), "utf8");
     for (const statement of file
@@ -534,7 +535,8 @@ test("the last pair is reachable even past a million pages of ties", async () =>
     String((i % 99) + 1).padStart(2, "0"),
   );
   const total = (ids.length * (ids.length - 1)) / 2;
-  const responses = [[{ ids: ids.join(","), size: ids.length }], []];
+  const roster = ids.map((id) => `${id}001m00000001`).join("");
+  const responses = [[{ roster }], []];
   const pool = { query: async () => [responses.shift()] };
   const parse = (page) => parseStatisticsFilters(
     { statistic, page_size: "1", page: String(page) },
@@ -555,8 +557,8 @@ test("a truncated roster fails without blocking the next shared competition rank
     fixtureOptions,
   );
   const responses = [
-    [{ ids: "2025AAAA01,2025BB", size: 2 }],
-    [{ ids: "2025AAAA01,2025BBBB01", size: 2 }],
+    [{ roster: "2025AAAA01001m000000012025BB" }],
+    [{ roster: "2025AAAA01001m000000012025BBBB01001m00000001" }],
     [],
   ];
   const pool = { query: async () => [responses.shift()] };
@@ -603,6 +605,42 @@ integration(
     assert.equal(page.total, total);
   },
 );
+test("somebody with two nationalities at one competition is one person in its pairs", async () => {
+  const entry = (id, country) => `${id}${country}m00000001`;
+  const roster =
+    entry("2025AAAA01", "001") + entry("2025AAAA01", "002") + entry("2025BBBB01", "002");
+  const pairs = async (query, prepared) => {
+    const responses = [...prepared, [{ roster }], []];
+    const pool = { query: async () => [responses.shift()] };
+    const { rows } = await getStatistics(
+      pool,
+      parseStatisticsFilters(
+        { statistic: "most-competitions-together", ...query },
+        fixtureOptions,
+      ),
+      fixtureOptions,
+    );
+    return rows.map((r) => [r.person_id, r.partner_id, r.count]);
+  };
+  const pair = [["2025AAAA01", "2025BBBB01", 1]];
+  assert.deepEqual(await pairs({}, []), pair);
+  const country = (number) => [[{ source: "countries", number }]];
+  assert.deepEqual(await pairs({ region: "Poland" }, country(2)), pair);
+  assert.deepEqual(await pairs({ region: "China" }, country(1)), []);
+});
+
+integration("shared competitions report a missing roster table", async () => {
+  const statistic = "most-competitions-together";
+  assert.equal(await statisticsTablesReady(pool, statistic), true);
+  await pool.query("RENAME TABLE statistics_rosters TO saved_rosters");
+  try {
+    assert.equal(await statisticsTablesReady(pool, statistic), false);
+    assert.equal(await statisticsTablesReady(pool, "most-persons"), true);
+  } finally {
+    await pool.query("RENAME TABLE saved_rosters TO statistics_rosters");
+  }
+});
+
 integration(
   "both people must match the attendance filters at each shared competition",
   async () => {
