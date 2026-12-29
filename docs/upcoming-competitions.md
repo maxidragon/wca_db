@@ -1,6 +1,6 @@
 # Upcoming Competitions
 
-The **Upcoming** item in the Competitions menu (`/upcoming-competitions`) lists every announced competition that has not ended yet, including those in progress, as a table or on an OpenStreetMap map. Cancelled competitions are left out. Every filter is kept in the URL, so a view can be shared, and applies as soon as it changes.
+The **Upcoming** item in the Competitions menu (`/upcoming-competitions`) lists every announced competition that has not ended yet, including those in progress, as a table or on an OpenStreetMap map. Cancelled competitions are left out. Filters apply as soon as they change. Shared links include all filters except those based on the device's location.
 
 ## Filters
 
@@ -9,13 +9,19 @@ The **Upcoming** item in the Competitions menu (`/upcoming-competitions`) lists 
 - **Starting from / until:** the competition's start date falls within the range.
 - **Length:** single-day or multi-day competitions.
 - **Weekend:** only on a weekend, where every day of the competition is a Saturday or a Sunday, so a Friday-to-Sunday competition is left out; or includes a weekend day, where at least one day is, so Friday-to-Sunday and Sunday-to-Monday competitions count but a Friday-only one does not.
-- **Distance from:** a point, taken from the browser's location or a click on the map, with an optional radius in kilometres and a sort by distance. Distances are great-circle distances to the venue. A venue without coordinates has no distance: a radius leaves it out, and the distance sort puts it last. The point is rounded to three decimals (about 100 m) before it goes into the URL, so a shared link does not give away anyone's exact location.
+- **Distance from:** a point, taken from the browser's location or a click on the map, with an optional radius in kilometres and a sort by distance. Distances are great-circle distances to the venue. A venue without coordinates has no distance: a radius leaves it out, and the distance sort puts it last. The page rounds the point to three decimal places (about 100 m).
 - **Events:** the competition holds every selected event.
 - **Championships:** include them (default), exclude them, or show only them. A championship is any row in `championships`: world, continental, national or a group of countries such as Greater China.
 - **Competitor limit:** a minimum and a maximum for the limit. A competition without a limit has no number to compare, so either bound leaves it out.
 - **Registration:** any of not open yet, open, full and closed. None selected means any.
 - **My registrations:** show all, only those the viewer is registered for, or hide them. A registration counts while it is accepted, pending or on the waiting list, so cancelled and rejected ones do not. Registrations belong to the WCA account rather than the WCA ID, so a newcomer without a WCA ID can use this too. Whatever the filter, the viewer's registrations are marked: a badge in the list, and a blue halo around the pin and a line in the popup on the map. Like the counts, they are as old as the export.
 - **Only countries I have not competed in:** shown to a competitor with a WCA ID. It leaves out every country they have a result in, judged by where the competition was held, and multi-location competitions, which are not in one country.
+
+## Location privacy
+
+**Use my location** keeps the device coordinates, radius and distance sort in memory on the page. They stay out of the URL and API requests, including when you change other filters or switch views. Refreshing or leaving the page clears them. The browser computes distances from the venue coordinates already in the results.
+
+A point picked by clicking the map replaces the device location. That map point, the radius and the sort appear in the URL and go to the API, so links to manually chosen points still work. **Clear** removes the point and both distance filters.
 
 ## Registration status
 

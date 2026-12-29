@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDebounce } from "@uidotdev/usehooks";
 import { backendRequest } from "../../utils/request";
+import { centre, filterQueryFor, validRadius, withDeviceDistances, type DeviceDistance } from "./distance";
 import { formatDateRange } from "../../utils/results";
 import {
   competitorsLabel,
@@ -17,32 +18,10 @@ import {
 // Leaflet is only fetched once someone opens the map.
 const CompetitionsMap = lazy(() => import("./CompetitionsMap"));
 
-// Filters the backend reads; the view is the page's own and is not sent.
-const FILTER_KEYS = [
-  "q",
-  "region",
-  "from",
-  "to",
-  "events",
-  "championships",
-  "min_limit",
-  "max_limit",
-  "registration",
-  "new_countries",
-  "near",
-  "radius_km",
-  "sort",
-  "duration",
-  "weekend",
-  "registered",
-];
-
 // "1" is the old "Weekend only" checkbox, kept so that shared links still work.
 const weekendMode = (value: string | null) =>
   value === "1" ? "only" : value === "only" || value === "includes" ? value : "any";
 
-// About 100 m: enough to measure distances, and a shared link does not pinpoint anyone's home.
-const roundCoordinate = (value: number) => Math.round(value * 1000) / 1000;
 const formatCentre = (near: string) =>
   near
     .split(",")
@@ -98,21 +77,41 @@ function DebouncedInput({
 export default function UpcomingCompetitionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [options, setOptions] = useState<UpcomingCompetitionsOptions | null>(null);
-  const [result, setResult] = useState<UpcomingCompetitionsResult | null>(null);
+  const [serverResult, setServerResult] = useState<UpcomingCompetitionsResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [retry, setRetry] = useState(0);
+  const [device, setDevice] = useState<DeviceDistance | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
 
   const view = searchParams.get("view") === "map" ? "map" : "list";
-  const filterQuery = new URLSearchParams(
-    [...searchParams].filter(([key]) => FILTER_KEYS.includes(key)),
-  ).toString();
+  const filterQuery = filterQueryFor(searchParams, device !== null);
   const selectedEvents = (searchParams.get("events") || "").split(",").filter(Boolean);
   const selectedStatuses = (searchParams.get("registration") || "").split(",").filter(Boolean);
   const championships = searchParams.get("championships") || "include";
-  const hasFilters = filterQuery !== "";
-  const near = searchParams.get("near");
+  const hasFilters = device !== null || filterQuery !== "";
+  const mapPoint = searchParams.get("near");
+  const near = device?.near ?? mapPoint;
+  const radius = device?.radius_km ?? searchParams.get("radius_km") ?? "";
+  const sort = device?.sort ?? searchParams.get("sort") ?? "";
+  const invalidRadius = device !== null && !validRadius(radius);
+  const result = useMemo(() => {
+    if (invalidRadius) return null;
+    return device && serverResult ? withDeviceDistances(serverResult, device) : serverResult;
+  }, [device, serverResult, invalidRadius]);
+
   const [locating, setLocating] = useState(false);
+  const locationRequest = useRef(0);
+  const resetDevice = useCallback(() => {
+    locationRequest.current++;
+    setLocating(false);
+    setDevice(null);
+    setLocationError(null);
+  }, []);
+  // Going back to a shared point also invalidates a pending geolocation callback.
+  useEffect(() => {
+    if (mapPoint) resetDevice();
+  }, [mapPoint, resetDevice]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -136,11 +135,11 @@ export default function UpcomingCompetitionsPage() {
         readResponse<UpcomingCompetitionsResult>(response, "Unable to load the competitions"),
       )
       .then((data) => {
-        if (!controller.signal.aborted) setResult(data);
+        if (!controller.signal.aborted) setServerResult(data);
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) {
-          setResult(null);
+          setServerResult(null);
           setError(err instanceof Error ? err.message : "Unable to load the competitions");
         }
       })
@@ -170,31 +169,46 @@ export default function UpcomingCompetitionsPage() {
       }
       return next;
     });
-  const setCentre = (latitude: number, longitude: number) =>
-    update("near", `${roundCoordinate(latitude)},${roundCoordinate(longitude)}`);
-  // Without a centre there is nothing to measure from, so the radius and the sort go with it.
-  const clearCentre = () => updateMany({ near: "", radius_km: "", sort: "" });
+  const updateDistance = (key: "radius_km" | "sort", value: string) => {
+    if (device) setDevice({ ...device, [key]: value });
+    else update(key, value);
+  };
+  const setCentre = (latitude: number, longitude: number) => {
+    resetDevice();
+    updateMany({ near: centre(latitude, longitude), radius_km: radius, sort });
+  };
+  const clearCentre = () => {
+    resetDevice();
+    if (!device) updateMany({ near: "", radius_km: "", sort: "" });
+  };
   const locate = () => {
     if (!navigator.geolocation) {
-      setError("This browser cannot share its location. Click the map to pick a point instead.");
+      setLocationError("This browser cannot share its location. Click the map to pick a point instead.");
       return;
     }
+    const request = ++locationRequest.current;
+    setLocationError(null);
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        if (request !== locationRequest.current) return;
         setLocating(false);
-        setCentre(position.coords.latitude, position.coords.longitude);
+        setDevice({ near: centre(position.coords.latitude, position.coords.longitude), radius_km: "", sort: "" });
       },
       () => {
+        if (request !== locationRequest.current) return;
         setLocating(false);
-        setError("Could not get your location. Allow it in the browser, or click the map to pick a point.");
+        setLocationError("Could not get your location. Allow it in the browser, or click the map to pick a point.");
       },
       { maximumAge: 10 * 60 * 1000, timeout: 15000 },
     );
   };
   const toggleIn = (key: string, selected: string[], id: string) =>
     update(key, (selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]).join(","));
-  const clearFilters = () => setSearchParams(view === "map" ? { view } : {});
+  const clearFilters = () => {
+    resetDevice();
+    setSearchParams(view === "map" ? { view } : {});
+  };
 
   // Only a competitor with a WCA ID has countries they competed in; the response says who that is.
   const canFilterNewCountries = Boolean(result?.viewer_wca_id) || searchParams.get("new_countries") === "1";
@@ -363,6 +377,7 @@ export default function UpcomingCompetitionsPage() {
                 </>
               )}
             </div>
+            {locationError && <p role="alert" className="text-red-700">{locationError}</p>}
           </div>
           <label className="text-sm font-medium text-gray-700">
             Within (km)
@@ -373,18 +388,22 @@ export default function UpcomingCompetitionsPage() {
                 inputMode="numeric"
                 placeholder={near ? "Any distance" : "Pick a point first"}
                 disabled={!near}
-                value={searchParams.get("radius_km") || ""}
-                onCommit={(value) => update("radius_km", value)}
+                value={radius}
+                aria-invalid={invalidRadius}
+                onCommit={(value) => updateDistance("radius_km", value)}
               />
+              {invalidRadius && (
+                <span role="alert" className="text-red-700">Enter a whole number from 1 to 20038 km.</span>
+              )}
             </div>
           </label>
           <label className="text-sm font-medium text-gray-700">
             Sort by
             <select
               className={`${inputClass} mt-1`}
-              value={near ? searchParams.get("sort") || "date" : "date"}
+              value={near ? sort || "date" : "date"}
               disabled={!near}
-              onChange={(e) => update("sort", e.target.value === "date" ? "" : e.target.value)}
+              onChange={(e) => updateDistance("sort", e.target.value === "date" ? "" : e.target.value)}
             >
               <option value="date">Date</option>
               <option value="distance">Distance</option>
@@ -528,7 +547,7 @@ export default function UpcomingCompetitionsPage() {
           <CompetitionsMap
             competitions={result.competitions}
             near={near}
-            radiusKm={Number(searchParams.get("radius_km")) || null}
+            radiusKm={Number(radius) || null}
             onPick={setCentre}
           />
         </Suspense>
