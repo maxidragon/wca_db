@@ -62,6 +62,6 @@ npm test                                          # unit tests; integration test
 TEST_DB_SOCKET=/path/to/test-mariadb.sock npm test  # also runs the MariaDB integration tests
 ```
 
-The integration tests create and drop their own fixture database on the server you name, and never read `.env`. Lint and build the frontend with `npm run lint` and `npm run build`. CI runs all of these on every pull request.
+The integration tests create and drop their own fixture database on the server you name, and never read `.env`. In `frontend/`, run `npm test` with Node 22.13 or newer, then `npm run lint` and `npm run build`. CI runs all of these on every pull request.
 
 Notes for contributors, human or agent, are in [AGENTS.md](AGENTS.md).

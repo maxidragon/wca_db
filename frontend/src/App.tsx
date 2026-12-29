@@ -1,6 +1,7 @@
-import { useEffect, useState, useCallback } from "react";
-import { Navigate, Routes, Route, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Navigate, Routes, Route, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { getToken, getUserInfo, loginWithWca, logout } from "./utils/wcaAuth";
+import { consumeLogin, LOGIN_PATH, startLogin } from "./utils/loginState";
 import QueryPage from "./pages/QueryPage/QueryPage";
 import RelationsPage from "./pages/RelationsPage/RelationsPage";
 import AchievementsPage from "./pages/AchievementsPage/AchievementsPage";
@@ -22,15 +23,7 @@ import type { ReactNode } from "react";
 
 const WCA_CLIENT_ID = "CC0A_AtlCDiKhPUqo3Voh1ow-PWfHc_wHnUagPZFjJw";
 const WCA_ORIGIN = "https://www.worldcubeassociation.org";
-// The OAuth redirect_uri is fixed, so the page the user logged in from (with its query string,
-// e.g. a shared query link) is kept here and restored once the login completes.
-const LOGIN_RETURN_PATH = "loginReturnPath";
-
-interface LoginResponseData {
-  userInfo?: NavbarUserInfo;
-  token?: string;
-  message?: string;
-}
+const REDIRECT_URI = window.location.origin + LOGIN_PATH;
 
 function ProtectedPage({
   token,
@@ -69,57 +62,57 @@ function CompetitionsTogetherRedirect() {
 }
 
 function App() {
-  const [searchParams] = useSearchParams();
-  const code = searchParams.get("code");
+  const location = useLocation();
+  const handledLogin = useRef<string | null>(null);
   const navigate = useNavigate();
   const [userInfo, setUserInfo] = useState<NavbarUserInfo | null>(getUserInfo());
   const [token, setToken] = useState<string | null>(getToken());
   const [exportDate, setExportDate] = useState<string | null>(null);
 
-  const handleLoginResponse = useCallback(
-    (status: number, data?: LoginResponseData) => {
-      if (status === 200 && data?.userInfo && data.token) {
+  useEffect(() => {
+    // React can run the effect twice for the same visit in Strict Mode.
+    if (location.pathname !== LOGIN_PATH || handledLogin.current === location.key) return;
+    handledLogin.current = location.key;
+
+    const finishLogin = async () => {
+      let returnPath = "/";
+      try {
+        const login = consumeLogin(sessionStorage, new URL(window.location.href));
+        if (!login) {
+          toast.error("This login is no longer valid. Please log in again.");
+          return;
+        }
+        returnPath = login.returnPath;
+        const { status, data } = await loginWithWca(login.code, REDIRECT_URI);
+        if (status !== 200 || !data?.userInfo || !data.token) {
+          toast.error(data?.message || "Login failed");
+          return;
+        }
         setUserInfo(data.userInfo);
         setToken(data.token);
-        const returnPath = sessionStorage.getItem(LOGIN_RETURN_PATH);
-        sessionStorage.removeItem(LOGIN_RETURN_PATH);
-        navigate(returnPath || "/");
-        toast.success("Succesfully logged in");
-      } else {
-        toast.error(data?.message || "Login failed");
+        toast.success("Successfully logged in");
+      } catch {
+        toast.error("Login failed. Please try again.");
+      } finally {
+        navigate(returnPath, { replace: true });
       }
-    },
-    [navigate]
-  );
-
-  const handleCode = useCallback(async () => {
-    if (code) {
-      const res = await loginWithWca(
-        code,
-        window.location.origin + "/auth/login"
-      );
-      handleLoginResponse(res.status, res.data);
-    }
-  }, [code, handleLoginResponse]);
-
-  useEffect(() => {
-    handleCode();
-  }, [handleCode]);
+    };
+    void finishLogin();
+  }, [location, navigate]);
 
   const handleWcaLogin = () => {
-    if (window.location.pathname !== "/auth/login") {
-      sessionStorage.setItem(
-        LOGIN_RETURN_PATH,
-        window.location.pathname + window.location.search
-      );
+    try {
+      const queryParams = new URLSearchParams({
+        redirect_uri: REDIRECT_URI,
+        scope: "public",
+        response_type: "code",
+        client_id: WCA_CLIENT_ID,
+        state: startLogin(sessionStorage, new URL(window.location.href)),
+      });
+      window.location.href = `${WCA_ORIGIN}/oauth/authorize?${queryParams.toString()}`;
+    } catch {
+      toast.error("Could not start login. Check that browser storage is enabled.");
     }
-    const queryParams = new URLSearchParams({
-      redirect_uri: `${window.location.origin}/auth/login`,
-      scope: "public",
-      response_type: "code",
-      client_id: WCA_CLIENT_ID,
-    });
-    window.location.href = `${WCA_ORIGIN}/oauth/authorize?${queryParams.toString()}`;
   };
 
   const handleLogout = () => {
@@ -224,7 +217,7 @@ function App() {
               <WrappedUsagePage />
             </ProtectedPage>
           )} />
-          <Route path="/auth/login" element={<p>Logging in...</p>} />
+          <Route path={LOGIN_PATH} element={<p>Logging in...</p>} />
         </Routes>
       </main>
 
