@@ -10,6 +10,8 @@ A word starting with a colon, such as `:wca_id`, is a parameter: the page shows 
 
 The **Sandbox** tab is a scratch query. **+** adds a saved query, kept in the browser's local storage, which saves every edit as you type; saved queries can be renamed and removed. **Share** copies a link with the query in its `query` parameter. Opening the link puts that SQL in the Sandbox without running it and leaves saved queries alone. Parameter values are left out of the link on purpose, since they can be personal; when a query has parameters, the Share message says so. A logged-out visitor keeps the link through the WCA login: the page they started from is kept in `sessionStorage` and restored once the login completes, which also holds for links to the other pages.
 
+When you start a WCA login, the tab saves the return link with a fresh random OAuth `state`. Only the state travels to WCA. At `/auth/login` the site checks that state against the tab's latest login and consumes it before exchanging the code. If you open the callback in another tab without that state or reload a used callback, start a new login.
+
 ## What a query may do
 
 A query must start with `SELECT`, `WITH` (followed somewhere by `SELECT`), `DESC` or `DESCRIBE`. Checking the first word is a convenience, not the security boundary; the database is.
