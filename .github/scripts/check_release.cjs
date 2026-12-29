@@ -32,6 +32,7 @@ function checkRelease(root, packages) {
     "backend/dist/compute_best_ever_ranks.js",
     "backend/dist/compute_statistics_defaults.js",
     "backend/dist/compute_wrapped.js",
+    "backend/dist/import_validation.js",
     "backend/dist/import_wrapped_usage.js",
     ...Object.keys(packages[""].dependencies).map(name => `backend/node_modules/${name}/package.json`),
   ]) {

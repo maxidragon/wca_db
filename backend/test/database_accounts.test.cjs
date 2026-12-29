@@ -33,7 +33,7 @@ test("only development may default to root and builders never fall back to API c
 
 test("the API refuses admin and maintenance secrets before connecting", (t) => {
   const cwd = tempDirectory(t);
-  for (const key of ["MAINTENANCE_DB_PASS", "ADMIN_DB_USER"]) {
+  for (const key of ["MAINTENANCE_DB_PASS", "ADMIN_DB_USER", "IMPORT_DB_PASS"]) {
     const result = spawnSync(process.execPath, [path.resolve(__dirname, "../dist/index.js")], {
       cwd, env: { JWT_SECRET: "test-key", DB_HOST: "fixture.invalid", [key]: "private" }, encoding: "utf8",
     });
