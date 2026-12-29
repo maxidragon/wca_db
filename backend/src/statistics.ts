@@ -1,3 +1,5 @@
+import { Worker } from "node:worker_threads";
+import type { PairPage } from "./competition_pairs_worker";
 import { createHash } from "node:crypto";
 import { Pool, RowDataPacket } from "mysql2/promise";
 import { STATISTICS } from "./statistics_catalog";
@@ -220,6 +222,12 @@ export function parseStatisticsFilters(
   const includeDnf = scalar("include_dnf", "0");
   if (!["0", "1"].includes(includeDnf))
     throw new StatisticsInputError("Invalid include_dnf");
+  // Even a single large competition can produce over a million pairs.
+  // Pair offsets are calculated in the worker and must stay exact.
+  const pageSize = integer("page_size", 50, 1, 100);
+  const maxPage = statistic === "most-competitions-together"
+    ? Math.floor(Number.MAX_SAFE_INTEGER / pageSize)
+    : 1000000;
   return {
     statistic,
     region,
@@ -229,8 +237,8 @@ export function parseStatisticsFilters(
     type,
     pos,
     include_dnf: includeDnf === "1",
-    page: integer("page", 1, 1, 1000000),
-    page_size: integer("page_size", 50, 1, 100),
+    page: integer("page", 1, 1, maxPage),
+    page_size: pageSize,
   };
 }
 
@@ -277,6 +285,7 @@ export function buildStatisticsQuery(
   // country today, which is a property of the person rather than of the result.
   const historicalRegion = [
     "most-competitions",
+    "most-competitions-together",
     "most-pos",
     "top-100",
     "top-100-appearances",
@@ -296,6 +305,7 @@ export function buildStatisticsQuery(
   // the solve counts, which is a fifth of the rows and none of the attempt table.
   const fromEntries = [
     "most-competitions",
+    "most-competitions-together",
     "most-persons",
     "most-solves",
     "most-solves-person-competition",
@@ -462,6 +472,22 @@ export function buildStatisticsQuery(
       const attended = `SELECT e.person_id, COUNT(DISTINCT e.competition_id) AS count FROM ${source} ${rowJoins()} WHERE ${rowConditions()} GROUP BY e.person_id`;
       sql = withPersonNames(attended);
       break;
+    }
+    case "most-competitions-together": {
+      // Filter both competitors before pairing. The two orderings keep ties
+      // stable across pages, regardless of the index used for the filters.
+      sql = `SELECT GROUP_CONCAT(DISTINCT e.person_id ORDER BY e.person_id) AS ids,
+                    COUNT(DISTINCT e.person_id) AS size
+             FROM ${source} ${rowJoins()} WHERE ${rowConditions()}
+             GROUP BY e.competition_id HAVING size > 1 ORDER BY e.competition_id`;
+      columns = [
+        { ...personColumn, label: "Person 1" },
+        { ...countryColumn, label: "Current region 1" },
+        { ...personColumn, key: "partner_name", label: "Person 2" },
+        { ...countryColumn, key: "partner_country_name", label: "Current region 2" },
+        { ...countColumn, label: "Competitions" },
+      ];
+      return { sql, params, columns, resultType, pairs: true as const };
     }
     case "most-persons": {
       const competitors = `SELECT e.competition_id, COUNT(DISTINCT e.person_id) AS count FROM ${source} ${rowJoins()} WHERE ${rowConditions()} GROUP BY e.competition_id`;
@@ -768,6 +794,55 @@ export function buildStatisticsQuery(
   };
 }
 
+// Keep at most one export's worth of rosters in flight per process. Requests
+// for the same chunk are already coalesced by createStatisticsService.
+let pairQueue = Promise.resolve();
+async function competitionPairs(
+  pool: Pool,
+  sql: string,
+  params: (string | number | null)[],
+  { page, page_size }: StatisticsFilters,
+) {
+  const [rosters] = await pool.query<RowDataPacket[]>(
+    statisticsStatement(sql),
+    params,
+  );
+  const { rows, total } = await new Promise<PairPage>((resolve, reject) => {
+    const worker = new Worker(require.resolve("./competition_pairs_worker"), {
+      workerData: { rosters, offset: (page - 1) * page_size, limit: page_size },
+    });
+    worker.once("message", resolve);
+    worker.once("error", reject);
+    worker.once("exit", (code) => {
+      if (code !== 0)
+        reject(new Error(`Competition pairs worker exited with code ${code}`));
+    });
+  });
+  if (!rows.length) return { rows: [], total };
+  const ids = new Set(rows.flatMap((r) => [r.person_id, r.partner_id]));
+  const [people] = await pool.query<RowDataPacket[]>(
+    statisticsStatement(`SELECT p.wca_id, p.name, pc.name AS country_name
+          FROM persons p JOIN countries pc ON pc.id=p.country_id
+          WHERE p.sub_id=1 AND p.wca_id IN (?)`),
+    [[...ids]],
+  );
+  const names = new Map(people.map((p) => [p.wca_id, p]));
+  return {
+    total,
+    rows: rows.map((row) => {
+      const first = names.get(row.person_id);
+      const second = names.get(row.partner_id);
+      return {
+        ...row,
+        person_name: first?.name ?? row.person_id,
+        country_name: first?.country_name ?? null,
+        partner_name: second?.name ?? row.partner_id,
+        partner_country_name: second?.country_name ?? null,
+      };
+    }),
+  };
+}
+
 export async function getStatistics(
   pool: Pool,
   filters: StatisticsFilters,
@@ -780,6 +855,24 @@ export async function getStatistics(
       query.preparation.params,
     );
     query = buildStatisticsQuery(filters, options, prepared);
+  }
+  const response = {
+    filters,
+    columns: query.columns,
+    page: filters.page,
+    page_size: filters.page_size,
+    result_type: query.resultType,
+    export_timestamp: options.export_timestamp,
+  };
+  if (query.pairs) {
+    const task = pairQueue.then(() =>
+      competitionPairs(pool, query.sql, query.params, filters),
+    );
+    pairQueue = task.then(
+      () => {},
+      () => {},
+    );
+    return { ...response, ...(await task) };
   }
   const [rows] = await pool.query<RowDataPacket[]>(
     statisticsStatement(query.sql),
@@ -794,8 +887,7 @@ export async function getStatistics(
     total = Number(count.total);
   }
   return {
-    filters,
-    columns: query.columns,
+    ...response,
     rows: rows.map((row) => {
       const result: Record<string, unknown> = { ...row };
       delete result.total;
@@ -823,10 +915,6 @@ export async function getStatistics(
       return result;
     }),
     total,
-    page: filters.page,
-    page_size: filters.page_size,
-    result_type: query.resultType,
-    export_timestamp: options.export_timestamp,
   };
 }
 

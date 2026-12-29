@@ -80,6 +80,13 @@ export const STATISTICS = [
     filters: ["region", "gender", "year", "events"],
   },
   {
+    id: "most-competitions-together",
+    name: "Most competitions together",
+    description:
+      "Rank pairs by how many competitions they both entered. Region (at the time) and gender apply to both people. Each must have a result in at least one selected event, which can differ between them.",
+    filters: ["region", "gender", "year", "events"],
+  },
+  {
     id: "most-persons",
     name: "Most persons in a competition",
     description:
