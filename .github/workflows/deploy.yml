@@ -1,11 +1,8 @@
 # Deploy to production from every push to main.
 #
-# The job runs on a self-hosted runner on the production host itself, so nothing is copied
-# over the network and no SSH key is needed: it builds in its workspace and installs the
-# result into APP_DIR. Where that is, and which service runs the API on which port, come from
-# the `production` environment's secrets, so this public repository's run logs show them
-# masked; the runner comes from a repository variable, because runs-on cannot read a
-# secret. The job refuses to run without any of them rather than guess.
+# Only the deploy job runs on the production host. It checks out the same commit
+# for its scripts and takes the built files from this run's GitHub-hosted build.
+# Only the production environment supplies the settings and restart target.
 #
 # Layout it maintains under $APP_DIR:
 #
@@ -38,19 +35,62 @@ on:
 permissions:
   contents: read
 
+# Serialize the whole run. A slow earlier build must not deploy after a newer
+# one, and an activation must never be interrupted between the swap and restart.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'deploy-production' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
+  build:
+    if: github.repository == 'maxidragon/wca_db' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.x
+          package-manager-cache: false
+
+      - name: Build backend and install only its runtime dependencies
+        working-directory: ./backend
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm ci --ignore-scripts --omit=dev --no-bin-links
+
+      - name: Build frontend
+        working-directory: ./frontend
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Check portable release files
+        run: node .github/scripts/check_release.cjs .
+
+      - name: Upload compiled files and runtime dependencies
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.sha }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            backend/dist
+            backend/node_modules
+            frontend/dist
+
   deploy:
-    # Only this repository's own main deploys. A fork carries this file too, and its copy
-    # would otherwise queue forever waiting for a runner it does not have; a run dispatched
-    # from another branch would ship that branch.
+    needs: build
     if: github.repository == 'maxidragon/wca_db' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, "${{ vars.DEPLOY_RUNNER_LABEL_PRODUCTION }}"]
     environment: production
-    # Never two deploys at once, and never one cancelled half way: an interrupted deploy can
-    # leave the symlink swapped and the service not restarted.
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
     # The derived tables built after the swap take up to half an hour when missing.
     timeout-minutes: 90
     env:
@@ -85,23 +125,41 @@ jobs:
             *[!0-9]*) echo "::error::API_PORT must be a port number."; exit 1 ;;
           esac
 
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
+      # Keep executable scripts and database setup files from the exact commit.
+      # Never extract build outputs over the checkout or the service settings.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22.x
-          cache: npm
-          cache-dependency-path: |
-            backend/package-lock.json
-            frontend/package-lock.json
+          persist-credentials: false
 
-      - name: Install backend dependencies
-        run: npm ci
-        working-directory: ./backend
+      - name: Prepare an empty download directory
+        id: staging
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          staging="$(mktemp -d "$RUNNER_TEMP/release.XXXXXXXX")"
+          echo "path=$staging" >> "$GITHUB_OUTPUT"
 
-      - name: Install frontend dependencies
-        run: npm ci
-        working-directory: ./frontend
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ steps.staging.outputs.path }}
+
+      - name: Verify and stage the release with the service's Node
+        env:
+          STAGING: ${{ steps.staging.outputs.path }}
+        run: |
+          set -euo pipefail
+          /usr/bin/node .github/scripts/check_release.cjs "$STAGING"
+          for path in backend/dist backend/node_modules frontend/dist; do
+            test ! -e "$path"
+            mv -T "$STAGING/$path" "$path"
+          done
+          # Use the same Node for the environment checks and derived-table jobs.
+          echo "/usr/bin" >> "$GITHUB_PATH"
 
       # One file outside every release, read by the service manager. A rollback swaps the
       # code and leaves the configuration as it is. Keep this list in step with SETTINGS in
@@ -148,31 +206,6 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
           BACKUP_HEALTHCHECK_URL: ${{ secrets.BACKUP_HEALTHCHECK_URL }}
-
-      - name: Build backend
-        run: npm run build
-        working-directory: ./backend
-
-      - name: Build frontend
-        run: npm run build
-        working-directory: ./frontend
-
-      # The service runs the system's /usr/bin/node, not the one setup-node put on this job's
-      # PATH, so an old system Node would only show once the service failed to start.
-      - name: Check system Node version
-        run: |
-          set -euo pipefail
-          if [ ! -x /usr/bin/node ]; then
-            echo "::error::/usr/bin/node not found; install Node 22 system-wide."
-            exit 1
-          fi
-          version="$(/usr/bin/node --version)"
-          major="${version#v}"; major="${major%%.*}"
-          echo "system node: $version (build toolchain: $(node --version))"
-          if [ "$major" -lt 22 ]; then
-            echo "::error::/usr/bin/node is $version; the backend needs 22 or newer."
-            exit 1
-          fi
 
       # Backfill missing tables, including competition totals and records, before switching releases.
       - name: Ensure statistics and profile tables exist
