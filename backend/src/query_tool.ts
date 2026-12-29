@@ -1,3 +1,4 @@
+import type { PoolConnection } from "mysql2";
 import mysql, { RowDataPacket } from "mysql2/promise";
 
 // User-written SQL gets a hard execution budget enforced by the database itself: MariaDB kills
@@ -68,24 +69,59 @@ export function validateQuery(q: string): boolean {
   return false;
 }
 
-function queryWithTimeLimit(pool: mysql.Pool, sql: string) {
-  return pool.query<RowDataPacket[]>(
-    `SET STATEMENT max_statement_time=${QUERY_TIMEOUT_SECONDS} FOR ${sql}`
-  );
+// The promise pool exposes the same read-only connections through its streaming API.
+// Own the connection until the last row: a rejected result may still have rows in flight.
+async function readRows(
+  pool: mysql.Pool,
+  sql: string,
+  onRow: (row: RowDataPacket) => void,
+  onColumns?: (columns: string[]) => void
+): Promise<void> {
+  const connection = await new Promise<PoolConnection>((resolve, reject) => {
+    pool.pool.getConnection((err, conn) => (err ? reject(err) : resolve(conn)));
+  });
+  try {
+    const query = connection.query(`SET STATEMENT max_statement_time=${QUERY_TIMEOUT_SECONDS} FOR ${sql}`);
+    const stream = query.stream({ highWaterMark: 1 });
+    // Network failures are emitted on the connection. Keep a handler on the command
+    // too, since mysql2 detaches the stream's listeners when we stop reading early.
+    const fail = (error: Error) => stream.destroy(error);
+    connection.once("error", fail);
+    query.on("error", fail);
+    stream.on("fields", (fields: mysql.FieldPacket[]) => {
+      try {
+        const columns = fields.map((field) => field.name);
+        if (new Set(columns).size !== columns.length) {
+          throw new QueryInputError("Query cannot have two identical column names. Please use AS to alias them.");
+        }
+        onColumns?.(columns);
+      } catch (error) {
+        stream.destroy(error as Error);
+      }
+    });
+    for await (const row of stream) onRow(row);
+    connection.off("error", fail);
+    connection.release();
+  } catch (error) {
+    connection.destroy();
+    throw error;
+  }
 }
 
-function hasDuplicateColumnNames(fields: mysql.FieldPacket[] | undefined): boolean {
-  if (!fields) return false;
-  const names = fields.map((f) => f.name);
-  return new Set(names).size !== names.length;
-}
-
-const DUPLICATE_COLUMNS_ERROR =
-  "Query cannot have two identical column names. Please use AS to alias them.";
-
-// The most rows one page may hold: a page is built in memory whole, so its size is bounded like
-// every other result the backend serves. The page itself asks for 20.
 export const MAX_PAGE_SIZE = 100;
+export const MAX_PAGE_BYTES = 5 * 1024 * 1024;
+export const EXPORT_MAX_ROWS = 100_000;
+export const EXPORT_MAX_BYTES = 32 * 1024 * 1024;
+
+// Skip serialization of a row already too large in its raw form. In particular,
+// JSON.stringify would expand binary cells into arrays of individual numbers.
+// This is a lower bound. The encoded sizes below are the final checks.
+function checkRawSize(values: unknown[], remaining: number, message: string) {
+  for (const value of values) {
+    if (typeof value === "string" || Buffer.isBuffer(value)) remaining -= value.length;
+    if (remaining < 0) throw new QueryInputError(message);
+  }
+}
 
 export interface UserQueryResult {
   rows: RowDataPacket[];
@@ -98,7 +134,7 @@ export interface UserQueryResult {
  * Checks a Query Tool query and sorts it by how it may run: DESC as written, a SELECT with its
  * own LIMIT as written (at most 100 rows), any other SELECT with a LIMIT the server appends.
  */
-function prepareUserQuery(q: string): { sql: string; ownLimit: boolean } {
+function prepareUserQuery(q: string) {
   if (!validateQuery(q)) {
     throw new QueryInputError(
       "Only SELECT (with optional WITH) and DESC/DESCRIBE statements allowed"
@@ -106,12 +142,11 @@ function prepareUserQuery(q: string): { sql: string; ownLimit: boolean } {
   }
 
   const sql = q.trim().replace(/;$/, "");
-  const upper = sql.toUpperCase();
-  if (!upper.startsWith("SELECT") && !upper.startsWith("WITH")) return { sql, ownLimit: true };
+  if (/^DESC(?:RIBE)?(?:\s|$)/i.test(sql)) return { sql, describe: true, ownLimit: true };
 
   const limitMatch = sql.match(/LIMIT\s+(\d+)/i);
   if (!limitMatch) return { sql, ownLimit: false };
-  if (parseInt(limitMatch[1], 10) > 100) {
+  if (parseInt(limitMatch[1], 10) > MAX_PAGE_SIZE) {
     throw new QueryInputError("LIMIT cannot exceed 100");
   }
   return { sql, ownLimit: true };
@@ -134,61 +169,40 @@ export async function runUserQuery(
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
     throw new QueryInputError(`pageSize must be a whole number from 1 to ${MAX_PAGE_SIZE}`);
   }
-  const { sql: baseQuery, ownLimit } = prepareUserQuery(q);
+  const { sql, ownLimit, describe } = prepareUserQuery(q);
+  const statement = ownLimit ? sql : `${sql} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;
+  log(statement);
 
-  if (ownLimit) {
-    log(baseQuery);
-    const [rows, fields] = await queryWithTimeLimit(pool, baseQuery);
-    if (hasDuplicateColumnNames(fields)) throw new QueryInputError(DUPLICATE_COLUMNS_ERROR);
-    return { rows, page: 1, pageSize: rows.length, total: rows.length };
-  }
-
-  const offset = (page - 1) * pageSize;
-  const paginatedQuery = `${baseQuery} LIMIT ${pageSize} OFFSET ${offset}`;
-  log(paginatedQuery);
-  // The page and its total run side by side, each under the same time limit, so a slow query
-  // costs one limit rather than two. Both must finish: a query whose rows are cheap but whose
-  // total cannot be counted in time is still too heavy to serve.
-  const [[rows, fields], [[countRow]]] = await Promise.all([
-    queryWithTimeLimit(pool, paginatedQuery),
-    queryWithTimeLimit(pool, `SELECT COUNT(*) as count FROM (${baseQuery}) as sub`),
+  // The text check in prepareUserQuery only selects the pagination strategy. Bound
+  // the rows actually returned too. DESC always lists all columns of the table.
+  const rows: RowDataPacket[] = [];
+  let rowBytes = 0;
+  let total = 0;
+  const tooLarge = "The result page exceeds 5 MiB. Select fewer columns or smaller values.";
+  await Promise.all([
+    readRows(pool, statement, (row) => {
+      if (!describe && rows.length >= (ownLimit ? MAX_PAGE_SIZE : pageSize)) {
+        throw new QueryInputError("Too many rows for one page. Reduce the result or remove the LIMIT.");
+      }
+      checkRawSize(Object.values(row), MAX_PAGE_BYTES - rowBytes, tooLarge);
+      rowBytes += Buffer.byteLength(JSON.stringify(row)) + (rows.length ? 1 : 0);
+      if (rowBytes > MAX_PAGE_BYTES) throw new QueryInputError(tooLarge);
+      rows.push(row);
+    }),
+    // Run the count alongside its page, under the same statement timeout.
+    ownLimit ? undefined : readRows(pool, `SELECT COUNT(*) as count FROM (${sql}) as sub`, (row) => {
+      total = Number(row.count);
+    }),
   ]);
-  if (hasDuplicateColumnNames(fields)) throw new QueryInputError(DUPLICATE_COLUMNS_ERROR);
-  return { rows, page, pageSize, total: Number(countRow.count) };
-}
 
-// An export is held in memory whole before it is sent, so it is bounded like every other
-// result the backend builds.
-export const EXPORT_MAX_ROWS = 100_000;
-
-export interface UserQueryExport {
-  columns: string[];
-  rows: RowDataPacket[];
-}
-
-/**
- * Runs one Query Tool query on `pool`, the read-only query pool, for a download: every row
- * rather than a page, in one statement under the same time limit. A result longer than
- * EXPORT_MAX_ROWS is refused rather than cut short, so a file never silently misses rows.
- */
-export async function exportUserQuery(
-  pool: mysql.Pool,
-  q: string,
-  log: (sql: string) => void = () => {}
-): Promise<UserQueryExport> {
-  const { sql: baseQuery, ownLimit } = prepareUserQuery(q);
-  // One row past the cap tells a result at the cap from one over it.
-  const sql = ownLimit ? baseQuery : `${baseQuery} LIMIT ${EXPORT_MAX_ROWS + 1}`;
-  log(sql);
-  const [rows, fields] = await queryWithTimeLimit(pool, sql);
-  if (hasDuplicateColumnNames(fields)) throw new QueryInputError(DUPLICATE_COLUMNS_ERROR);
-  if (rows.length > EXPORT_MAX_ROWS) {
-    throw new QueryInputError(
-      `The result has more than ${EXPORT_MAX_ROWS.toLocaleString("en")} rows, too many to export. Narrow it down with a WHERE clause.`
-    );
+  const metadata = ownLimit
+    ? { page: 1, pageSize: rows.length, total: rows.length }
+    : { page, pageSize, total };
+  // Include the JSON envelope, brackets and pagination fields in the response budget.
+  if (rowBytes + Buffer.byteLength(JSON.stringify({ rows: [], ...metadata })) > MAX_PAGE_BYTES) {
+    throw new QueryInputError(tooLarge);
   }
-  // Field order, not the first row's keys: it holds for an empty result too.
-  return { columns: (fields ?? []).map((f) => f.name), rows };
+  return { rows, ...metadata };
 }
 
 function csvField(value: unknown): string {
@@ -198,11 +212,55 @@ function csvField(value: unknown): string {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-/** RFC 4180 CSV: a header row, then one line per row, CRLF line endings. NULL is an empty field. */
-export function toCsv(columns: string[], rows: Record<string, unknown>[]): string {
-  const lines = [columns.map(csvField).join(",")];
-  for (const row of rows) lines.push(columns.map((c) => csvField(row[c])).join(","));
-  return lines.join("\r\n") + "\r\n";
+/** Keep only the encoded CSV until it is safe to send the entire attachment. */
+export async function exportUserQuery(
+  pool: mysql.Pool,
+  q: string,
+  log: (sql: string) => void = () => {}
+): Promise<Buffer> {
+  const { sql, ownLimit } = prepareUserQuery(q);
+  // One extra row distinguishes a complete file at the cap from an incomplete one.
+  const statement = ownLimit ? sql : `${sql} LIMIT ${EXPORT_MAX_ROWS + 1}`;
+  log(statement);
+
+  // Grow one buffer as needed, so sending a large export requires no second copy.
+  let csv = Buffer.allocUnsafe(8192);
+  let bytes = csv.write("\uFEFF");
+  let columns: string[] = [];
+  let count = 0;
+  function append(values: unknown[]) {
+    const tooLarge = "The CSV exceeds 32 MiB. Select fewer rows or columns.";
+    checkRawSize(values, EXPORT_MAX_BYTES - bytes, tooLarge);
+    const line = values.map(csvField).join(",") + "\r\n";
+    const required = bytes + Buffer.byteLength(line);
+    if (required > EXPORT_MAX_BYTES) throw new QueryInputError(tooLarge);
+    if (required > csv.length) {
+      const capacity = Math.min(EXPORT_MAX_BYTES, Math.max(csv.length * 2, required));
+      const next = Buffer.allocUnsafe(capacity);
+      csv.copy(next, 0, 0, bytes);
+      csv = next;
+    }
+    bytes += csv.write(line, bytes);
+  }
+
+  await readRows(
+    pool,
+    statement,
+    (row) => {
+      if (++count > EXPORT_MAX_ROWS) {
+        throw new QueryInputError(
+          `The result has more than ${EXPORT_MAX_ROWS.toLocaleString("en")} rows, too many to export. Narrow it down with a WHERE clause.`
+        );
+      }
+      append(columns.map((name) => row[name]));
+    },
+    (names) => {
+      // Field order also supplies the header of an empty result.
+      columns = names;
+      append(columns);
+    }
+  );
+  return csv.subarray(0, bytes);
 }
 
 /** Tables and columns of the database `pool` connects to, as far as its user can see them. */
