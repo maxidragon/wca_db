@@ -50,6 +50,24 @@ after(() => {
   if (directory) rmSync(directory, { recursive: true, force: true });
 });
 
+test("without FRONTEND_ORIGIN only same-origin HTTPS can change the session", async () => {
+  const headers = { "X-WCA-DB": "browser", Origin: "https://main.example" };
+  for (const [site, origin, status] of [
+    ["same-origin", headers.Origin, 204],
+    ["same-site", headers.Origin, 403],
+    ["cross-site", headers.Origin, 403],
+    ["same-origin", "http://localhost:5173", 403],
+  ]) {
+    const response = await fetch(base + "/auth/logout", {
+      method: "POST",
+      headers: { ...headers, Origin: origin, "Sec-Fetch-Site": site },
+    });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("access-control-allow-origin"), null);
+    assert.equal(response.headers.has("set-cookie"), status === 204);
+  }
+});
+
 test("internal database failures return only the public error for each operation", async () => {
   const pair = "wca_id1=2025AAAA01&wca_id2=2025BBBB01";
   for (const [route, error] of [

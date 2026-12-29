@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Navigate, Routes, Route, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { getToken, getUserInfo, loginWithWca, logout } from "./utils/wcaAuth";
+import { getUserInfo, loginWithWca, logout, subscribeSession } from "./utils/wcaAuth";
 import { consumeLogin, LOGIN_PATH, startLogin } from "./utils/loginState";
 import QueryPage from "./pages/QueryPage/QueryPage";
 import RelationsPage from "./pages/RelationsPage/RelationsPage";
@@ -14,36 +14,38 @@ import WhatPlacePage from "./pages/WhatPlacePage/WhatPlacePage";
 import QualificationsPage from "./pages/QualificationsPage/QualificationsPage";
 import UpcomingCompetitionsPage from "./pages/UpcomingCompetitionsPage/UpcomingCompetitionsPage";
 import WrappedUsagePage from "./pages/WrappedUsagePage/WrappedUsagePage";
-import Navbar, { type NavbarUserInfo } from "./components/Navbar/Navbar";
+import Navbar from "./components/Navbar/Navbar";
 import { FaGithub } from "react-icons/fa";
 import { getMetadata } from "./utils/utils";
-import { SESSION_EXPIRED_EVENT, TOKEN_NAME, USER_INFO_NAME } from "./utils/request";
+import { SESSION_EXPIRED_EVENT } from "./utils/request";
 import toast from "react-hot-toast";
-import type { ReactNode } from "react";
 
 const WCA_CLIENT_ID = "CC0A_AtlCDiKhPUqo3Voh1ow-PWfHc_wHnUagPZFjJw";
 const WCA_ORIGIN = "https://www.worldcubeassociation.org";
 const REDIRECT_URI = window.location.origin + LOGIN_PATH;
 
-function ProtectedPage({
-  token,
-  onLogin,
-  children,
-}: {
-  token: string | null;
-  onLogin: () => void;
-  children: ReactNode;
-}) {
-  if (token) return children;
-
+function LoginForm({ onLogin }: { onLogin: (remember: boolean) => void }) {
+  const [remember, setRemember] = useState(false);
   return (
     <div className="mx-auto max-w-lg rounded-xl border border-gray-200 bg-white p-8 text-center shadow-sm">
       <h2 className="text-2xl font-bold text-gray-900">Login required</h2>
-      <p className="mt-2 text-gray-500">
-        Log in with your WCA account to use this tool.
+      <p className="mt-2 text-gray-600">Log in with your WCA account to use this tool.</p>
+      <p className="mt-3 text-sm text-gray-600" id="cookie-notice">
+        By default, a cookie keeps you signed in for this browser session.
+        Logging out removes the cookie.
       </p>
+      <label className="mt-5 flex items-center justify-center gap-2 text-sm text-gray-800 cursor-pointer">
+        <input
+          id="remember-login"
+          type="checkbox"
+          aria-describedby="cookie-notice"
+          checked={remember}
+          onChange={(event) => setRemember(event.target.checked)}
+        />
+        Keep me signed in for 7 days on this device
+      </label>
       <button
-        onClick={onLogin}
+        onClick={() => onLogin(remember)}
         className="mt-6 rounded-lg bg-blue-500 px-5 py-2.5 font-medium text-white hover:bg-blue-600 cursor-pointer"
       >
         Login with WCA
@@ -65,8 +67,7 @@ function App() {
   const location = useLocation();
   const handledLogin = useRef<string | null>(null);
   const navigate = useNavigate();
-  const [userInfo, setUserInfo] = useState<NavbarUserInfo | null>(getUserInfo());
-  const [token, setToken] = useState<string | null>(getToken());
+  const userInfo = useSyncExternalStore(subscribeSession, getUserInfo);
   const [exportDate, setExportDate] = useState<string | null>(null);
 
   useEffect(() => {
@@ -83,13 +84,7 @@ function App() {
           return;
         }
         returnPath = login.returnPath;
-        const { status, data } = await loginWithWca(login.code, REDIRECT_URI);
-        if (status !== 200 || !data?.userInfo || !data.token) {
-          toast.error(data?.message || "Login failed");
-          return;
-        }
-        setUserInfo(data.userInfo);
-        setToken(data.token);
+        await loginWithWca(login.code, REDIRECT_URI, login.remember);
         toast.success("Successfully logged in");
       } catch {
         toast.error("Login failed. Please try again.");
@@ -100,14 +95,14 @@ function App() {
     void finishLogin();
   }, [location, navigate]);
 
-  const handleWcaLogin = () => {
+  const handleWcaLogin = (remember: boolean) => {
     try {
       const queryParams = new URLSearchParams({
         redirect_uri: REDIRECT_URI,
         scope: "public",
         response_type: "code",
         client_id: WCA_CLIENT_ID,
-        state: startLogin(sessionStorage, new URL(window.location.href)),
+        state: startLogin(sessionStorage, new URL(window.location.href), remember),
       });
       window.location.href = `${WCA_ORIGIN}/oauth/authorize?${queryParams.toString()}`;
     } catch {
@@ -115,35 +110,18 @@ function App() {
     }
   };
 
-  const handleLogout = () => {
-    logout();
-    setUserInfo(null);
-    setToken(null);
-    toast.success("Logged out");
+  const handleLogout = async () => {
+    try {
+      await logout();
+      toast.success("Logged out");
+    } catch {
+      toast.error("Logout failed. Please try again.");
+    }
   };
-
-  // Remount the pages with a different account so no editor or saved view carries over.
-  useEffect(() => {
-    const syncSession = () => {
-      setToken(getToken());
-      setUserInfo(getUserInfo());
-    };
-    const onStorage = ({ key }: StorageEvent) => {
-      if (key === null || key === TOKEN_NAME || key === USER_INFO_NAME) syncSession();
-    };
-    window.addEventListener("storage", onStorage);
-    window.addEventListener("pageshow", syncSession);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener("pageshow", syncSession);
-    };
-  }, []);
 
   // Several requests usually fail together, so the toast id shows the message once.
   useEffect(() => {
     const endSession = () => {
-      setUserInfo(null);
-      setToken(null);
       toast.error("Your session has expired. Log in again.", { id: SESSION_EXPIRED_EVENT });
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, endSession);
@@ -162,80 +140,39 @@ function App() {
     fetchExportDate();
   }, []);
 
+  const checkingLogin = location.pathname === LOGIN_PATH || userInfo === undefined;
+
   return (
     <div className="min-h-screen bg-gray-100 flex flex-col">
       <Navbar
-        userInfo={userInfo}
-        onLogin={handleWcaLogin}
+        userInfo={checkingLogin ? undefined : userInfo}
+        onLogin={() => document.getElementById("remember-login")?.focus()}
         onLogout={handleLogout}
       />
 
       <main className="flex-grow w-full max-w-7xl mx-auto p-4">
-        <Routes key={userInfo?.wcaUserId}>
-          <Route path="/" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <QueryPage token={token} />
-            </ProtectedPage>
-          )} />
-          <Route path="/relations" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <RelationsPage />
-            </ProtectedPage>
-          )} />
-          <Route path="/competitions-together" element={<CompetitionsTogetherRedirect />} />
-          <Route path="/achievements" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <AchievementsPage />
-            </ProtectedPage>
-          )} />
-          <Route path="/best-ever-ranks" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <BestEverRanksPage />
-            </ProtectedPage>
-          )} />
-          <Route path="/person" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <PersonPage />
-            </ProtectedPage>
-          )} />
-          <Route path="/compare" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <ComparePage />
-            </ProtectedPage>
-          )} />
-          <Route path="/nemeses" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <NemesesPage />
-            </ProtectedPage>
-          )} />
-          <Route path="/what-place" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <WhatPlacePage />
-            </ProtectedPage>
-          )} />
-          <Route path="/qualifications" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <QualificationsPage />
-            </ProtectedPage>
-          )} />
-          <Route path="/upcoming-competitions" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <UpcomingCompetitionsPage />
-            </ProtectedPage>
-          )} />
-          <Route path="/statistics" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <StatisticsPage />
-            </ProtectedPage>
-          )} />
-          {/* Not in the navbar: it is for one account, and only the backend knows which. */}
-          <Route path="/wrapped-usage" element={(
-            <ProtectedPage token={token} onLogin={handleWcaLogin}>
-              <WrappedUsagePage />
-            </ProtectedPage>
-          )} />
-          <Route path={LOGIN_PATH} element={<p>Logging in...</p>} />
-        </Routes>
+        {checkingLogin ? (
+          <p role="status">Checking login…</p>
+        ) : !userInfo ? (
+          <LoginForm onLogin={handleWcaLogin} />
+        ) : (
+          <Routes key={userInfo.wcaUserId}>
+            <Route path="/" element={<QueryPage />} />
+            <Route path="/relations" element={<RelationsPage />} />
+            <Route path="/competitions-together" element={<CompetitionsTogetherRedirect />} />
+            <Route path="/achievements" element={<AchievementsPage />} />
+            <Route path="/best-ever-ranks" element={<BestEverRanksPage />} />
+            <Route path="/person" element={<PersonPage />} />
+            <Route path="/compare" element={<ComparePage />} />
+            <Route path="/nemeses" element={<NemesesPage />} />
+            <Route path="/what-place" element={<WhatPlacePage />} />
+            <Route path="/qualifications" element={<QualificationsPage />} />
+            <Route path="/upcoming-competitions" element={<UpcomingCompetitionsPage />} />
+            <Route path="/statistics" element={<StatisticsPage />} />
+            {/* Not in the navbar: it is for one account, and only the backend knows which. */}
+            <Route path="/wrapped-usage" element={<WrappedUsagePage />} />
+          </Routes>
+        )}
       </main>
 
       <footer className="bg-white shadow-inner">

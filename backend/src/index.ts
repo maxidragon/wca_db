@@ -4,7 +4,8 @@ import express, { Request, Response } from "express";
 import cors from "cors";
 import morgan from "morgan";
 import mysql, { RowDataPacket } from "mysql2/promise";
-import { loginWithWca, ensureAuthenticated } from "./wca_oauth";
+import { webAuth, ensureAuthenticated } from "./wca_oauth";
+import { frontendOrigin } from "./web_session";
 import { getChain, competitionsTogether, podiumsTogether, staffedTogether } from "./relations";
 import { createAchievementsService, searchCompetitions } from "./achievements";
 import { bestEverRanksReady, getBestEverRanks } from "./best_ever_ranks";
@@ -69,7 +70,7 @@ app.use("/api/wrapped", countOpens(usageStore), createWrappedApp(wrappedPool));
 
 app.use(
   cors({
-    origin: process.env.FRONTEND_ORIGIN || "http://localhost:5173",
+    origin: frontendOrigin,
     credentials: true,
   })
 );
@@ -595,7 +596,8 @@ app.get("/api/upcoming-competitions", ensureAuthenticated, async (req: Request, 
   }
 });
 
-app.post("/auth/wca/login", loginWithWca);
+app.use("/auth", webAuth);
+
 function queryRequester(req: Request): string {
   const userData = req.user as { wcaUserId: number; username: string };
   return `user ${userData.wcaUserId} (${userData.username})`;

@@ -20,7 +20,7 @@ test("the originating tab can redeem the callback once and return to the shared 
   assert.ok(state);
   const url = callback(`code=ok&state=${state}`);
   assert.equal(consumeLogin(tab(), url), null);
-  assert.deepEqual(consumeLogin(storage, url), { code: "ok", returnPath: "/?query=SELECT%201" });
+  assert.deepEqual(consumeLogin(storage, url), { code: "ok", returnPath: "/?query=SELECT%201", remember: false });
   assert.equal(consumeLogin(storage, url), null);
 });
 
@@ -50,5 +50,14 @@ test("a cancelled or malformed response consumes its state without returning a c
     const state = startLogin(storage, page);
     assert.equal(consumeLogin(storage, callback(`state=${state}&${params}`)), null);
     assert.equal(consumeLogin(storage, callback(`state=${state}&code=ok`)), null);
+  }
+});
+
+test("remembering a device is an explicit choice for just this login attempt", () => {
+  const storage = tab();
+  for (const remember of [true, undefined, false, "true"]) {
+    const state = startLogin(storage, page, remember);
+    const login = consumeLogin(storage, callback(`code=ok&state=${state}`));
+    assert.equal(login.remember, remember === true);
   }
 });

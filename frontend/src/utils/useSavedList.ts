@@ -1,10 +1,10 @@
 import { useState } from "react";
 import toast from "react-hot-toast";
-import { getToken, getUserInfo } from "./wcaAuth";
+import { getUserInfo } from "./wcaAuth";
 import { readSavedList, writeSavedList } from "./savedList";
 
 function currentAccount() {
-  return getToken() ? getUserInfo()?.wcaUserId : null;
+  return getUserInfo()?.wcaUserId;
 }
 
 export function useSavedList<F extends "query" | "params">(field: F) {
