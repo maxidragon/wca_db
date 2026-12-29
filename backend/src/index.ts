@@ -25,7 +25,6 @@ import {
   QUERY_TIMEOUT_SECONDS,
   queryPoolConfig,
   runUserQuery,
-  toCsv,
 } from "./query_tool";
 import {
   createQualificationsService,
@@ -645,14 +644,14 @@ app.post(
     const requestedBy = queryRequester(req);
 
     try {
-      const { columns, rows } = await exportUserQuery(queryPool, q, (sql) =>
+      const csv = await exportUserQuery(queryPool, q, (sql) =>
         console.log(`Exporting user-provided query: ${sql}, requested by ${requestedBy}`)
       );
       // The byte order mark makes Excel read the file as UTF-8, so names outside ASCII survive.
       res
         .type("text/csv; charset=utf-8")
         .attachment("query-results.csv")
-        .send("\uFEFF" + toCsv(columns, rows));
+        .send(csv);
     } catch (err: any) {
       sendQueryError(res, err, requestedBy, "exporting it");
     }

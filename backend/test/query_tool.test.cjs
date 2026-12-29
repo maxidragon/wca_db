@@ -1,6 +1,8 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const mysql = require("mysql2/promise");
+const { Readable } = require("node:stream");
+const { EventEmitter } = require("node:events");
 const { randomBytes } = require("node:crypto");
 const { existsSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const os = require("node:os");
@@ -9,14 +11,15 @@ const path = require("node:path");
 // Read once when the module loads, so it has to be set before the require.
 process.env.QUERY_TIMEOUT_SECONDS = "1";
 const {
+  EXPORT_MAX_BYTES,
   EXPORT_MAX_ROWS,
   exportUserQuery,
   getSchema,
   isQueryTimeout,
+  MAX_PAGE_BYTES,
   MAX_PAGE_SIZE,
   queryPoolConfig,
   runUserQuery,
-  toCsv,
 } = require("../dist/query_tool");
 
 const socket = process.env.TEST_DB_SOCKET;
@@ -118,14 +121,29 @@ test("the Query Tool stays off without a query user of its own", () => {
   assert.equal(config.options.dateStrings, true);
 });
 
-test("every statement a user query sends runs under the time limit, DESC included", async () => {
+// A lazy source so that the tests can observe exactly when reading stops.
+function streamingPool(rows = [{ id: 1 }], names = ["id"]) {
   const sent = [];
-  const fakePool = {
-    query: async (sql) => {
-      sent.push(sql);
-      return sql.includes("COUNT(*)") ? [[{ count: 3 }], []] : [[{ id: 1 }], [{ name: "id" }]];
-    },
+  const connection = new EventEmitter();
+  connection.release = () => { connection.released = true; };
+  connection.destroy = () => { connection.destroyed = true; };
+  connection.query = (sql) => {
+    sent.push(sql);
+    const query = new EventEmitter();
+    query.stream = (options) => {
+      const count = sql.includes("COUNT(*)");
+      const stream = Readable.from(count ? [{ count: 3 }] : rows, options);
+      queueMicrotask(() => stream.emit("fields", (count ? ["count"] : names).map((name) => ({ name }))));
+      return stream;
+    };
+    return query;
   };
+  return { sent, connection, pool: { getConnection: (callback) => callback(null, connection) } };
+}
+
+test("every statement a user query sends runs under the time limit, DESC included", async () => {
+  const fakePool = streamingPool();
+  const { sent } = fakePool;
   await runUserQuery(fakePool, "DESC persons", 1, 50);
   await runUserQuery(fakePool, "DESCRIBE persons;", 1, 50);
   await runUserQuery(fakePool, "SELECT id FROM persons LIMIT 5", 1, 50);
@@ -143,13 +161,8 @@ test("the Query Tool refuses statements other than SELECT and DESC", async () =>
 });
 
 test("an export runs one statement under the time limit, capped one row past the export limit", async () => {
-  const sent = [];
-  const fakePool = {
-    query: async (sql) => {
-      sent.push(sql);
-      return [[{ id: 1 }], [{ name: "id" }]];
-    },
-  };
+  const fakePool = streamingPool();
+  const { sent } = fakePool;
   await exportUserQuery(fakePool, "SELECT id FROM persons;");
   await exportUserQuery(fakePool, "SELECT id FROM persons LIMIT 5");
   await exportUserQuery(fakePool, "DESC persons");
@@ -160,9 +173,10 @@ test("an export runs one statement under the time limit, capped one row past the
 });
 
 test("an export is refused, not cut short, past the export limit", async () => {
-  const fakePool = {
-    query: async () => [Array.from({ length: EXPORT_MAX_ROWS + 1 }, (_, id) => ({ id })), [{ name: "id" }]],
-  };
+  function* rows() {
+    for (let id = 0; id <= EXPORT_MAX_ROWS; id++) yield { id };
+  }
+  const fakePool = streamingPool(rows());
   await assert.rejects(exportUserQuery(fakePool, "SELECT id FROM persons"), /more than 100,000 rows/);
 });
 
@@ -170,25 +184,76 @@ test("an export is refused for the queries the Query Tool refuses", async () => 
   const fakePool = { query: async () => assert.fail("nothing should reach the database") };
   await assert.rejects(exportUserQuery(fakePool, "DELETE FROM persons"), /Only SELECT/);
   await assert.rejects(exportUserQuery(fakePool, "SELECT 1 LIMIT 101"), /LIMIT cannot exceed 100/);
-  const duplicates = { query: async () => [[{ id: 1 }], [{ name: "id" }, { name: "id" }]] };
+  const duplicates = streamingPool([], ["id", "id"]);
   await assert.rejects(exportUserQuery(duplicates, "SELECT 1 AS id, 2 AS id"), /identical column names/);
 });
 
-test("CSV quotes what needs quoting and leaves NULL empty", () => {
-  const csv = toCsv(
-    ["name", "note", "best", "at"],
-    [
-      { name: "Ada", note: 'said "hi", left', best: 742, at: new Date("2020-01-02T03:04:05Z") },
-      { name: "Ben", note: "two\nlines", best: null, at: undefined },
-    ],
-  );
+test("CSV includes the BOM, quotes what needs quoting and leaves NULL empty", async () => {
+  const pool = streamingPool([
+    { name: "Ada", note: 'said "hi", left', best: 742, at: new Date("2020-01-02T03:04:05Z") },
+    { name: "Ben", note: "two\nlines", best: null, at: undefined },
+  ], ["name", "note", "best", "at"]);
+  const csv = await exportUserQuery(pool, "SELECT * FROM persons");
   assert.equal(
-    csv,
-    'name,note,best,at\r\n' +
+    csv.toString(),
+    '\uFEFFname,note,best,at\r\n' +
       'Ada,"said ""hi"", left",742,2020-01-02T03:04:05.000Z\r\n' +
       'Ben,"two\nlines",,\r\n',
   );
-  assert.equal(toCsv(["id"], []), "id\r\n");
+  assert.equal(pool.connection.released, true);
+});
+
+test("page limits apply to the actual rows, even with an explicit LIMIT, while DESC lists all columns", async () => {
+  const rows = Array.from({ length: MAX_PAGE_SIZE + 1 }, (_, id) => ({ id }));
+  for (const sql of ["SELECT id FROM persons LIMIT 10", "SELECT id FROM persons"]) {
+    const pool = streamingPool(rows);
+    await assert.rejects(runUserQuery(pool, sql, 1, 10), /Too many rows/);
+    assert.equal(pool.connection.destroyed, true);
+  }
+  const described = await runUserQuery(streamingPool(rows), "DESC persons", 1, 10);
+  assert.equal(described.rows.length, rows.length);
+});
+
+test("5 MiB includes UTF-8 bytes, JSON escaping, separators and pagination metadata", async () => {
+  assert.equal(MAX_PAGE_BYTES, 5 * 1024 * 1024);
+  const rows = [{ id: 'ą"\n' }, { id: "" }];
+  const envelope = { rows, page: 1, pageSize: 2, total: 3 };
+  rows[1].id = "a".repeat(MAX_PAGE_BYTES - Buffer.byteLength(JSON.stringify(envelope)));
+  const page = await runUserQuery(streamingPool(rows), "SELECT id FROM persons", 1, 2);
+  assert.equal(Buffer.byteLength(JSON.stringify(page)), MAX_PAGE_BYTES);
+  rows[1].id += "a";
+  await assert.rejects(runUserQuery(streamingPool(rows), "SELECT id FROM persons", 1, 2), /5 MiB/);
+});
+
+test("a large page stops the reader early and discards its unfinished connection", async () => {
+  let read = 0;
+  function* rows() {
+    const id = "a".repeat(1024 * 1024);
+    while (read < MAX_PAGE_SIZE) {
+      read++;
+      yield { id };
+    }
+  }
+  const pool = streamingPool(rows());
+  await assert.rejects(runUserQuery(pool, "SELECT id FROM persons LIMIT 100", 1, 20), /5 MiB/);
+  assert.ok(read < MAX_PAGE_SIZE);
+  assert.equal(pool.connection.destroyed, true);
+  assert.equal(pool.connection.released, undefined);
+});
+
+test("32 MiB includes the CSV BOM, header, escaping, UTF-8 and line endings", async () => {
+  assert.equal(EXPORT_MAX_BYTES, 32 * 1024 * 1024);
+  const row = { id: "x".repeat(1024 * 1024 - 2) };
+  const last = { id: 'ą"' };
+  const rows = [...Array(31).fill(row), last];
+  const overhead = Buffer.byteLength('\uFEFFid\r\n"ą"""\r\n');
+  last.id += "a".repeat(1024 * 1024 - overhead);
+  const sql = "SELECT id FROM persons";
+  assert.equal((await exportUserQuery(streamingPool(rows), sql)).length, EXPORT_MAX_BYTES);
+  last.id += "a";
+  const pool = streamingPool(rows);
+  await assert.rejects(exportUserQuery(pool, sql), /32 MiB/);
+  assert.equal(pool.connection.destroyed, true);
 });
 
 test("a page larger than the cap, or a malformed page, is refused before the database", async () => {
@@ -199,13 +264,8 @@ test("a page larger than the cap, or a malformed page, is refused before the dat
   for (const page of [0, -1, 1.5, NaN]) {
     await assert.rejects(runUserQuery(fakePool, "SELECT id FROM persons", page, 20), /page must be/, `${page}`);
   }
-  const sent = [];
-  const counting = {
-    query: async (sql) => {
-      sent.push(sql);
-      return sql.includes("COUNT(*)") ? [[{ count: 3 }], []] : [[{ id: 1 }], [{ name: "id" }]];
-    },
-  };
+  const counting = streamingPool();
+  const { sent } = counting;
   await runUserQuery(counting, "SELECT id FROM persons", 1, MAX_PAGE_SIZE);
   assert.match(sent[0], new RegExp(`LIMIT ${MAX_PAGE_SIZE} OFFSET 0$`));
 });
@@ -224,14 +284,38 @@ test("the query user reads the app database, paginated", { skip: !socket }, asyn
     assert.ok(described.rows.some((r) => r.Field === "name"), sql);
   }
   const exported = await exportUserQuery(queryPool, "SELECT wca_id, name FROM persons WHERE name <> 'Ben' ORDER BY wca_id");
-  assert.equal(toCsv(exported.columns, exported.rows), "wca_id,name\r\n2020ADAA01,Ada\r\n2020CAOC01,Cao\r\n");
+  assert.equal(exported.toString(), "\uFEFFwca_id,name\r\n2020ADAA01,Ada\r\n2020CAOC01,Cao\r\n");
   const empty = await exportUserQuery(queryPool, "SELECT wca_id FROM persons WHERE 0");
-  assert.equal(toCsv(empty.columns, empty.rows), "wca_id\r\n");
+  assert.equal(empty.toString(), "\uFEFFwca_id\r\n");
   assert.deepEqual(Object.keys(await getSchema(queryPool)).sort(), ["person_names", "persons"]);
   assert.deepEqual(
     (await getSchema(queryPool)).persons.columns.map((c) => c.name),
     ["wca_id", "name", "country_id"],
   );
+});
+
+test("rejecting duplicate columns on an empty result leaves the query pool usable", { skip: !socket }, async () => {
+  const sql = "SELECT name, name FROM persons WHERE 0";
+  await assert.rejects(runUserQuery(queryPool, sql + " LIMIT 1", 1, 1), /identical column names/);
+  await assert.rejects(exportUserQuery(queryPool, sql), /identical column names/);
+  assert.equal((await runUserQuery(queryPool, "SELECT name FROM persons LIMIT 1", 1, 1)).rows.length, 1);
+});
+
+test("the read-only pool can serve a new query after a page exceeds the byte limit", { skip: !socket }, async () => {
+  const pool = mysql.createPool({
+    socketPath: socket, user: queryUser, password: queryPassword, database, connectionLimit: 1,
+  });
+  try {
+    await admin.query("CREATE TABLE notes (note MEDIUMTEXT)");
+    const note = "a".repeat(1024 * 1024);
+    for (let i = 0; i < 6; i++) await admin.query("INSERT INTO notes VALUES (?)", [note]);
+    await assert.rejects(runUserQuery(pool, "SELECT note FROM notes LIMIT 6", 1, 6), /5 MiB/);
+    const { rows } = await runUserQuery(pool, "SELECT name FROM persons LIMIT 1", 1, 1);
+    assert.equal(rows.length, 1);
+  } finally {
+    await pool.end();
+    await admin.query("DROP TABLE IF EXISTS notes");
+  }
 });
 
 test("dates and times come back as stored, whatever the backend's time zone", { skip: !socket }, async () => {
@@ -266,8 +350,9 @@ test("the query user cannot write or read files on the database host", { skip: !
   // With their own LIMIT, these reach the database exactly as written.
   for (const into of ["OUTFILE", "DUMPFILE"]) {
     await withQueryConnection(async (connection) => {
+      const sameConnection = { pool: { getConnection: (callback) => callback(null, connection.connection) } };
       await rejectsWith(
-        runUserQuery(connection, `SELECT name FROM persons LIMIT 1 INTO ${into} '${target}'`, 1, 50),
+        runUserQuery(sameConnection, `SELECT name FROM persons LIMIT 1 INTO ${into} '${target}'`, 1, 50),
         [ER_ACCESS_DENIED, ER_SPECIFIC_ACCESS_DENIED],
       );
     });
