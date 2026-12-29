@@ -1,11 +1,12 @@
 import { Request, Response, NextFunction } from "express"
 import jwt from "jsonwebtoken"
 import { timingSafeEqual } from "node:crypto"
+import { jwtSecret } from "./jwt_secret"
 
 const WCA_ORIGIN = process.env.WCA_ORIGIN || "https://www.worldcubeassociation.org"
 const WCA_CLIENT_ID = process.env.WCA_CLIENT_ID as string
 const WCA_CLIENT_SECRET = process.env.WCA_CLIENT_SECRET as string
-const JWT_SECRET = process.env.JWT_SECRET || "supersecretjwt"
+const JWT_SECRET = jwtSecret(process.env.JWT_SECRET)
 
 interface TokenResponse {
   access_token?: string

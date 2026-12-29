@@ -49,6 +49,11 @@ npm ci
 npm run dev
 ```
 
+The backend signs login sessions with `JWT_SECRET`. Set it to a private random value for
+`npm start` and deployment. To generate one locally, run `openssl rand -hex 32`.
+With the setting empty or left at the old example value, `npm run dev` generates a temporary
+key. Logins then survive automatic reloads and expire when you restart `npm run dev`.
+
 ## Tests
 
 ```sh
