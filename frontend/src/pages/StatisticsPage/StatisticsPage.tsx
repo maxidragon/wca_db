@@ -191,8 +191,10 @@ export default function StatisticsPage() {
   const cell = (column: Column, row: Row) => {
     const value = row[column.key];
     if (value === null || value === undefined) return "—";
-    if (column.format === "person")
-      return wcaLink("persons", String(row.person_id), String(value));
+    if (column.format === "person") {
+      const id = column.key === "partner_name" ? row.partner_id : row.person_id;
+      return wcaLink("persons", String(id), String(value));
+    }
     if (column.format === "competition")
       return wcaLink("competitions", String(row.competition_id), String(value));
     if (column.format === "date") return formatDate(String(value));

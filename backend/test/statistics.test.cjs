@@ -481,7 +481,7 @@ integration(
 const run = (q) =>
   getStatistics(pool, parseStatisticsFilters(q, options), options);
 integration(
-  "all 19 statistics execute with supported filters, continents, gender, empty results and pagination",
+  "all statistics execute with supported filters, continents, gender, empty results and pagination",
   async () => {
     for (const stat of STATISTICS)
       for (const variant of [
@@ -525,6 +525,130 @@ integration(
         assert.equal(empty.rows.length, 0, stat.id);
         assert.equal(empty.total, result.total, stat.id);
       }
+  },
+);
+test("the last pair is reachable even past a million pages of ties", async () => {
+  const statistic = "most-competitions-together";
+  const ids = Array.from({ length: 1500 }, (_, i) =>
+    "2025AAA" + String.fromCharCode(65 + Math.floor(i / 99)) +
+    String((i % 99) + 1).padStart(2, "0"),
+  );
+  const total = (ids.length * (ids.length - 1)) / 2;
+  const responses = [[{ ids: ids.join(","), size: ids.length }], []];
+  const pool = { query: async () => [responses.shift()] };
+  const parse = (page) => parseStatisticsFilters(
+    { statistic, page_size: "1", page: String(page) },
+    fixtureOptions,
+  );
+  assert.throws(() => parse(Number.MAX_SAFE_INTEGER + 1), /Invalid page/);
+  const result = await getStatistics(pool, parse(total), fixtureOptions);
+  assert.equal(result.total, total);
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0].rank, 1);
+  assert.equal(result.rows[0].person_id, ids.at(-2));
+  assert.equal(result.rows[0].partner_id, ids.at(-1));
+});
+
+test("a truncated roster fails without blocking the next shared competition ranking", async () => {
+  const filters = parseStatisticsFilters(
+    { statistic: "most-competitions-together" },
+    fixtureOptions,
+  );
+  const responses = [
+    [{ ids: "2025AAAA01,2025BB", size: 2 }],
+    [{ ids: "2025AAAA01,2025BBBB01", size: 2 }],
+    [],
+  ];
+  const pool = { query: async () => [responses.shift()] };
+  await assert.rejects(
+    getStatistics(pool, filters, fixtureOptions),
+    /Incomplete competition roster/,
+  );
+  const { rows, total } = await getStatistics(pool, filters, fixtureOptions);
+  assert.equal(total, 1);
+  assert.equal(rows[0].count, 1);
+});
+
+integration(
+  "shared competitions count each unordered pair once per competition and keep tied pages stable",
+  async () => {
+    const statistic = "most-competitions-together";
+    const { rows, total } = await run({ statistic });
+    assert.equal(total, 10);
+    assert.equal(
+      new Set(rows.map((r) => [r.person_id, r.partner_id].join())).size,
+      total,
+    );
+    assert.ok(rows.every((r) => r.person_id < r.partner_id));
+    assert.deepEqual(
+      rows.map((r) => r.count),
+      [3, ...Array(9).fill(2)],
+    );
+    assert.deepEqual(
+      rows.map((r) => r.rank),
+      [1, ...Array(9).fill(2)],
+    );
+    assert.deepEqual(rows[0], {
+      person_id: "2025AAAA01",
+      person_name: "Alice",
+      country_name: "China",
+      partner_id: "2025BBBB01",
+      partner_name: "Bob",
+      partner_country_name: "Poland",
+      count: 3,
+      rank: 1,
+    });
+    const page = await run({ statistic, page: "3", page_size: "4" });
+    assert.deepEqual(page.rows, rows.slice(8));
+    assert.equal(page.total, total);
+  },
+);
+integration(
+  "both people must match the attendance filters at each shared competition",
+  async () => {
+    const statistic = "most-competitions-together";
+    const pairs = async (filters) => {
+      const { rows } = await run({ statistic, ...filters });
+      return rows
+        .map((r) => [r.person_name, r.partner_name, r.count, r.rank])
+        .sort();
+    };
+    // Dan competed for Poland in 2026 despite currently representing China.
+    // His only 2025 result was unsuccessful but still counts as attendance.
+    assert.deepEqual(await pairs({ region: "China" }), [
+      ["Alice", "Cara", 2, 1],
+      ["Alice", "Dan", 1, 4],
+      ["Alice", "Eve", 2, 1],
+      ["Cara", "Dan", 1, 4],
+      ["Cara", "Eve", 2, 1],
+      ["Dan", "Eve", 1, 4],
+    ]);
+    assert.deepEqual(
+      await pairs({ region: "_Europe", gender: "m", year: "2026" }),
+      [["Bob", "Dan", 1, 1]],
+    );
+    assert.deepEqual(
+      await pairs({ gender: "f", events: "333", year: "2026" }),
+      [],
+    );
+    assert.deepEqual(
+      await pairs({
+        region: "_Asia",
+        gender: "f",
+        events: "333bf,333fm",
+        year: "2026",
+      }),
+      [["Alice", "Cara", 1, 1]],
+    );
+    // Eve has only 333, Cara only 333fm among the two selected events.
+    assert.deepEqual(
+      await pairs({ region: "China", events: "333,333fm", year: "2026" }),
+      [
+        ["Alice", "Cara", 1, 1],
+        ["Alice", "Eve", 1, 1],
+        ["Cara", "Eve", 1, 1],
+      ],
+    );
   },
 );
 integration(
