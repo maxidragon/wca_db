@@ -1,22 +1,6 @@
 import { useState } from "react";
 import { VscChromeClose } from "react-icons/vsc";
-
-const STORAGE_KEY = "savedQualificationViews";
-
-/** What a saved view restores: the requirements and filters, as URL parameters. */
-export interface SavedView {
-  name: string;
-  params: string;
-}
-
-function readSaved(): SavedView[] {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-    return Array.isArray(saved) ? saved : [];
-  } catch {
-    return [];
-  }
-}
+import { useSavedList } from "../../utils/useSavedList";
 
 /**
  * Views saved in this browser, the way the Query Tool keeps saved queries: open one, rename it,
@@ -32,17 +16,16 @@ export default function SavedViews({
   defaultName: string;
   onOpen: (params: string) => void;
 }) {
-  const [views, setViews] = useState<SavedView[]>(readSaved);
+  const { items: views, save: store, available, importLegacy } = useSavedList("params");
   const [renaming, setRenaming] = useState<number | null>(null);
 
-  const store = (next: SavedView[]) => {
-    setViews(next);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  };
+  if (!available) {
+    return <p className="mb-4 text-sm">Saved views are unavailable. Check your browser storage or log in again.</p>;
+  }
 
   const save = () => {
     if (!current) return;
-    store([...views, { name: defaultName, params: current }]);
+    if (!store([...views, { name: defaultName, params: current }])) return;
     // A new view starts with a generated name; renaming it right away is the usual next step.
     setRenaming(views.length);
   };
@@ -114,6 +97,11 @@ export default function SavedViews({
       >
         + Save current view
       </button>
+      {importLegacy && (
+        <button type="button" onClick={importLegacy} className="cursor-pointer text-blue-700 underline">
+          Import older views from this browser
+        </button>
+      )}
     </div>
   );
 }

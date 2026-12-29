@@ -43,6 +43,10 @@ export const logout = () => {
 export const getToken = () => localStorage.getItem(TOKEN_NAME);
 
 export const getUserInfo = () => {
-  const data = localStorage.getItem(USER_INFO_NAME);
-  return data ? JSON.parse(data) : null;
+  try {
+    const data = localStorage.getItem(USER_INFO_NAME);
+    return data ? JSON.parse(data) : null;
+  } catch {
+    return null;
+  }
 };

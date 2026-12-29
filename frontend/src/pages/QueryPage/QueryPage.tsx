@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { backendRequest } from "../../utils/request";
 import { Editor, useMonaco, type Monaco } from "@monaco-editor/react";
 import { useSearchParams } from "react-router-dom";
+import { useSavedList } from "../../utils/useSavedList";
 import { getSchema } from "../../utils/utils";
 import { VscAdd, VscChromeClose } from "react-icons/vsc";
 import toast from "react-hot-toast";
@@ -22,11 +23,6 @@ type CompletionProvider = Parameters<
 type Suggestion = NonNullable<
   Awaited<ReturnType<NonNullable<CompletionProvider["provideCompletionItems"]>>>
 >["suggestions"][number];
-
-interface SavedQuery {
-  name: string;
-  query: string;
-}
 
 // What every request asks for. The pageSize state follows the response instead, which for a
 // query with its own LIMIT is its row count, so it must not be sent back as the next request's.
@@ -51,9 +47,7 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
   // The SQL behind the results on screen, parameters filled in: an export downloads what the
   // table shows even after the editor has moved on.
   const [executedQuery, setExecutedQuery] = useState<string | null>(null);
-  const [savedQueries, setSavedQueries] = useState<SavedQuery[]>(
-    JSON.parse(localStorage.getItem("localQueries") || "[]")
-  );
+  const { items: savedQueries, save, available, importLegacy } = useSavedList("query");
   const [currentQueryIndex, setCurrentQueryIndex] = useState<number>(-1);
   const [queryNameChangeIndex, setQueryNameChangeIndex] = useState<
     number | null
@@ -237,24 +231,18 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
     addSuggestions();
   }, [monaco]);
 
-  useEffect(() => {
-    if (currentQueryIndex >= 0) {
-      const queries = [...savedQueries];
-      queries[currentQueryIndex].query = query;
-      setSavedQueries(queries);
-      localStorage.setItem("localQueries", JSON.stringify(queries));
-    } else {
-      setDefaultQueryValue(query);
-    }
-  }, [query]);
+  const editQuery = (text: string) => {
+    setQuery(text);
+    if (currentQueryIndex < 0) setDefaultQueryValue(text);
+    else save(savedQueries.map((item, index) =>
+      index === currentQueryIndex ? { ...item, query: text } : item
+    ));
+  };
 
   const createQuery = () => {
-    const newQuery = { name: "New query", query: "" };
-    const updated = [...savedQueries, newQuery];
-    setSavedQueries(updated);
-    setCurrentQueryIndex(updated.length - 1);
+    if (!save([...savedQueries, { name: "New query", query: "" }])) return;
+    setCurrentQueryIndex(savedQueries.length);
     setQuery("");
-    localStorage.setItem("localQueries", JSON.stringify(updated));
   };
 
   const loadQuery = (index: number) => {
@@ -268,10 +256,7 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
   };
 
   const removeQuery = (id: number) => {
-    const queries = [...savedQueries];
-    queries.splice(id, 1);
-    setSavedQueries(queries);
-    localStorage.setItem("localQueries", JSON.stringify(queries));
+    if (!save(savedQueries.filter((_, index) => index !== id))) return;
     if (currentQueryIndex === id) {
       setQuery(defaultQueryValue);
       setCurrentQueryIndex(-1);
@@ -281,11 +266,9 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
   };
 
   const renameEditedQuery = (newName: string) => {
-    if (queryNameChangeIndex == null || queryNameChangeIndex === -1) return;
-    const queries = [...savedQueries];
-    queries[queryNameChangeIndex].name = newName;
-    setSavedQueries(queries);
-    localStorage.setItem("localQueries", JSON.stringify(queries));
+    save(savedQueries.map((item, index) =>
+      index === queryNameChangeIndex ? { ...item, name: newName } : item
+    ));
   };
 
   const handleExecute = async (newPage = 1) => {
@@ -402,6 +385,8 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
         </div>
         <button
           className="px-4 py-2 bg-green-500 text-white rounded cursor-pointer"
+          aria-label="New saved query"
+          disabled={!available}
           onClick={createQuery}
         >
           <VscAdd />
@@ -445,13 +430,20 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
         ))}
       </div>
 
+      {!available && <p className="mb-3 text-sm">Saved queries are unavailable. Check your browser storage or log in again.</p>}
+      {importLegacy && (
+        <button type="button" onClick={importLegacy} className="mb-3 cursor-pointer text-sm text-blue-700 underline">
+          Import older queries from this browser
+        </button>
+      )}
+
       {autocompleteEnabled ? (
         <div className="border border-gray-300 rounded mb-3 shadow-sm">
           <Editor
             height="200px"
             defaultLanguage="sql"
             value={query}
-            onChange={(val) => setQuery(val || "")}
+            onChange={(val) => editQuery(val || "")}
             onMount={(editor, monacoInstance) => {
               const { KeyMod, KeyCode } = monacoInstance;
               // Ctrl+Enter everywhere, and Cmd+Enter as well on macOS.
@@ -472,7 +464,7 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
           className="w-full p-3 border border-gray-300 rounded mb-3 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
           rows={4}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => editQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
@@ -525,7 +517,7 @@ const QueryPage: React.FC<QueryPageProps> = ({ token }) => {
         page={page}
         pageSize={pageSize}
         total={total}
-        setQuery={setQuery}
+        setQuery={editQuery}
         setResults={setResults}
         setError={setError}
         setPage={setPage}
