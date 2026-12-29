@@ -1,5 +1,5 @@
 import { Worker } from "node:worker_threads";
-import type { PairPage } from "./competition_pairs_worker";
+import type { PairPage, RosterFilters } from "./competition_pairs_worker";
 import { createHash } from "node:crypto";
 import { Pool, RowDataPacket } from "mysql2/promise";
 import { STATISTICS } from "./statistics_catalog";
@@ -104,6 +104,7 @@ export function statisticsTablesReady(pool: Pool, statistic?: unknown): Promise<
     "statistics_event_bests",
     "statistics_places",
     ...(statistic === "records-person" || statistic === "records-competition" ? ["statistics_records"] : []),
+    ...(statistic === "most-competitions-together" ? ["statistics_rosters"] : []),
   ]);
 }
 
@@ -285,7 +286,6 @@ export function buildStatisticsQuery(
   // country today, which is a property of the person rather than of the result.
   const historicalRegion = [
     "most-competitions",
-    "most-competitions-together",
     "most-pos",
     "top-100",
     "top-100-appearances",
@@ -305,7 +305,6 @@ export function buildStatisticsQuery(
   // the solve counts, which is a fifth of the rows and none of the attempt table.
   const fromEntries = [
     "most-competitions",
-    "most-competitions-together",
     "most-persons",
     "most-solves",
     "most-solves-person-competition",
@@ -474,12 +473,41 @@ export function buildStatisticsQuery(
       break;
     }
     case "most-competitions-together": {
-      // Filter both competitors before pairing. The two orderings keep ties
-      // stable across pages, regardless of the index used for the filters.
-      sql = `SELECT GROUP_CONCAT(DISTINCT e.person_id ORDER BY e.person_id) AS ids,
-                    COUNT(DISTINCT e.person_id) AS size
-             FROM ${source} ${rowJoins()} WHERE ${rowConditions()}
-             GROUP BY e.competition_id HAVING size > 1 ORDER BY e.competition_id`;
+      // One row per competition. The worker applies the other filters to the entries inside
+      // each roster, by the numbers statistics_rosters.sql gave the countries and events.
+      const byYear = f.year !== null;
+      sql = `SELECT s.roster FROM statistics_rosters s${byYear ? " JOIN competitions c ON c.id=s.competition_id WHERE c.start_date>=? AND c.start_date<?" : ""} ORDER BY s.competition_id`;
+      if (byYear) params.push(`${f.year}-01-01`, `${f.year! + 1}-01-01`);
+      const lookups: string[] = [];
+      const lookupParams: string[] = [];
+      const lookup = (table: string, condition: string) =>
+        `SELECT '${table}' AS source, n.number FROM (SELECT t.*, ROW_NUMBER() OVER (ORDER BY t.id) AS number FROM ${table} t) n WHERE ${condition}`;
+      if (!world) {
+        lookups.push(
+          lookup(
+            "countries",
+            `n.${regionInfo.kind === "continent" ? "continent_id" : "id"}=?`,
+          ),
+        );
+        lookupParams.push(f.region);
+      }
+      if (f.events.length) {
+        lookups.push(
+          lookup("events", `n.id IN (${f.events.map(() => "?").join(",")})`),
+        );
+        lookupParams.push(...f.events);
+      }
+      if (lookups.length)
+        preparation = { sql: lookups.join(" UNION ALL "), params: lookupParams };
+      const numbers = (table: string) =>
+        prepared
+          .filter((row) => row.source === table)
+          .map((row) => Number(row.number));
+      const pairs: RosterFilters = {
+        countries: world ? null : numbers("countries"),
+        events: f.events.length ? numbers("events") : null,
+        gender: f.gender === "all" ? null : f.gender,
+      };
       columns = [
         { ...personColumn, label: "Person 1" },
         { ...countryColumn, label: "Current region 1" },
@@ -487,7 +515,7 @@ export function buildStatisticsQuery(
         { ...countryColumn, key: "partner_country_name", label: "Current region 2" },
         { ...countColumn, label: "Competitions" },
       ];
-      return { sql, params, columns, resultType, pairs: true as const };
+      return { sql, params, columns, resultType, preparation, pairs };
     }
     case "most-persons": {
       const competitors = `SELECT e.competition_id, COUNT(DISTINCT e.person_id) AS count FROM ${source} ${rowJoins()} WHERE ${rowConditions()} GROUP BY e.competition_id`;
@@ -801,15 +829,21 @@ async function competitionPairs(
   pool: Pool,
   sql: string,
   params: (string | number | null)[],
+  rosterFilters: RosterFilters,
   { page, page_size }: StatisticsFilters,
 ) {
-  const [rosters] = await pool.query<RowDataPacket[]>(
+  const [rosterRows] = await pool.query<RowDataPacket[]>(
     statisticsStatement(sql),
     params,
   );
   const { rows, total } = await new Promise<PairPage>((resolve, reject) => {
     const worker = new Worker(require.resolve("./competition_pairs_worker"), {
-      workerData: { rosters, offset: (page - 1) * page_size, limit: page_size },
+      workerData: {
+        rosters: rosterRows.map((row) => row.roster),
+        filters: rosterFilters,
+        offset: (page - 1) * page_size,
+        limit: page_size,
+      },
     });
     worker.once("message", resolve);
     worker.once("error", reject);
@@ -865,8 +899,9 @@ export async function getStatistics(
     export_timestamp: options.export_timestamp,
   };
   if (query.pairs) {
+    const { pairs } = query;
     const task = pairQueue.then(() =>
-      competitionPairs(pool, query.sql, query.params, filters),
+      competitionPairs(pool, query.sql, query.params, pairs, filters),
     );
     pairQueue = task.then(
       () => {},

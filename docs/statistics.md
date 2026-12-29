@@ -48,7 +48,22 @@ The first chunk of every statistic's default view (World, every filter at its de
 
 Attendance and solve statistics read `statistics_entries`, one row per competitor, competition and event carrying that entry's successful and attempted solves, with nationality at the time in the key. Aggregating five million entries replaces joining seven million results to thirty-two million attempts, and the key orders competition-first so a year or competition-region filter becomes a prefix range; a second index orders it competitor-first and covers the attendance count outright. `update_database.sh` builds the table into the staging database before the swap, so it always matches the export it was computed from. Deploys do not import, so they run `compute_statistics_entries.sh --if-missing`, which builds the table for a database last imported before it existed and costs one query once it does. Run `backend/compute_statistics_entries.sh [database]` by hand to rebuild it outright. A deploy leaves an existing table as it is, so a change to how solves or attempts are counted shows after the next import. Until the table exists `GET /api/statistics` returns 503 saying which script to run.
 
-For shared competitions, MariaDB returns one sorted list of distinct WCA IDs per competition after filtering `statistics_entries`. A worker thread counts each person’s pairs with the people earlier in those lists. One pass counts pairs per score for ranks and pagination. A second fills only the requested chunk, then the API looks up names and current regions for those rows. This keeps memory proportional to attendance plus the number of people, even when a large competition generates millions of pairs. Work still grows quadratically with each competition’s attendance, so only one such computation runs per process at a time. The usual page, chunk and stored default caches apply.
+Shared competitions read `statistics_rosters`, one row per competition holding everybody with a result there as one string: WCA ID, country represented, gender and a mask of the events entered. The format is described in `statistics_rosters.sql`. The same script and import step as `statistics_entries` build it, and only this statistic answers 503 without it. The gender is copied from `persons`, so the table has to be rebuilt with each import, like the others.
+
+A year filter picks competitions in SQL. The other filters are resolved to country and event numbers by a small statement first, then applied by a worker thread, which counts each person’s pairs with the people earlier in the rosters. One pass counts pairs per score for ranks and pagination. A second fills only the requested chunk and skips everybody with fewer competitions than its lowest score, then the API looks up names and current regions for those rows. This keeps memory proportional to attendance plus the number of people, even when a large competition generates millions of pairs. Work still grows quadratically with each competition’s attendance, so only one such computation runs per process at a time. The usual page, chunk and stored default caches apply.
+
+The rosters replaced grouping `statistics_entries` for every combination of filters, which read about 360 MB from disk even for one country. The rosters take 35 MB. With 4.7 million entries and the default 128 MB buffer pool, on a local NVMe disk:
+
+| Filters | Before | With rosters |
+| --- | ---: | ---: |
+| World | 4.99 s | 1.09 s |
+| Europe | 2.72 s | 0.32 s |
+| Poland | 1.52 s | 0.14 s |
+| 2025 | 2.23 s | 0.18 s |
+| 3×3 | 3.67 s | 0.89 s |
+| Women | 2.38 s | 0.15 s |
+
+Each is a single run in this order after a server restart, so only World read the rosters from disk. What is left is almost entirely counting pairs. Building the table took 14 s.
 
 Uncrowned kings, podium missers and record missers read `statistics_event_bests`, one row per competitor, event and nationality at the time, holding the best single and average there and whether the competitor ever set a regional single or average record. Each statistic ranks the competitors of one event by their best and excludes those with the disqualifying result: a flagged record, or a final won or podium made in `statistics_places` below. Both sides are one range of an index that starts with the event, instead of two passes over every result of the event. The same script and import step as `statistics_entries` build it (`compute_statistics_entries.sh`, which `--if-missing` treats table by table), and the statistics answer 503 naming that script until all three tables exist.
 
