@@ -6,6 +6,8 @@ The **Query Tool** (`/`, the home page) runs your own SQL against the imported W
 
 Write a query in the editor and click **Execute**. The editor completes table names, and column names once a table is named in the query or written as `table.`; the **Autocomplete** switch replaces the editor with a plain text box and is remembered in the browser. Results show 20 rows a page with **Previous** and **Next**, and the page counts the query's total rows. **Export CSV** downloads every row of the last executed query, not just the page on screen, as a CSV file named after the saved query; editing the query afterwards does not change what it exports until you execute again. **Clear** empties the editor and the results.
 
+The browser loads Monaco from this site only when the Query Tool opens with autocomplete enabled or you turn it on. If the editor fails to load, the plain text box keeps the current SQL. **Ctrl+Enter** (**Cmd+Enter** on macOS) runs the query in either mode.
+
 A word starting with a colon, such as `:wca_id`, is a parameter: the page shows an input for each one and replaces every occurrence with its value, as typed, before sending the query. The value is pasted in unquoted, so a string needs its quotes in the query (`WHERE wca_id = ':wca_id'`).
 
 Saved queries belong to the WCA account that saved them in this browser. Switching accounts resets the editor in open tabs. **Import older queries from this browser** moves queries saved before accounts had separate lists into the current list after confirmation. Only import them if they are yours. Anyone with access to browser storage can still read the data.
@@ -54,6 +56,19 @@ The backend tracks active operations in memory per process. A page and its simul
 `GET /api/metadata` (not authenticated) returns the developer export's `export_timestamp`, or 404 before the first import.
 
 If the schema or metadata lookup fails, the API returns 500 with a short message and logs the database error on the server. Queries and exports still show the author any errors in their own SQL.
+
+## Editor assets and browser test
+
+Vite bundles the Monaco core, SQL syntax, styles, icons and worker from the locked npm package. The editor adds about 4 MB to the deployed files, loaded separately from the main application. The React loader receives the local module before the editor mounts, so it never needs to request scripts from a CDN.
+
+The optional browser test uses a local Vite preview and mock API responses. It blocks external requests and checks suggestions, keyboard execution, the worker and recovery from a missing editor chunk. From `frontend/` after `npm ci`, run:
+
+```sh
+npm run build
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+node --test test/queryEditor.browser.mjs
+```
 
 ## Performance
 

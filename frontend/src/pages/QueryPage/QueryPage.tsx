@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { backendRequest } from "../../utils/request";
-import { Editor, useMonaco, type Monaco } from "@monaco-editor/react";
+import type { Monaco } from "@monaco-editor/react";
+import type { IDisposable } from "monaco-editor";
 import { useSearchParams } from "react-router-dom";
 import { useSavedList } from "../../utils/useSavedList";
 import { getSchema } from "../../utils/utils";
@@ -25,7 +26,8 @@ type Suggestion = NonNullable<
 const PAGE_SIZE = 20;
 
 const QueryPage: React.FC = () => {
-  const monaco = useMonaco();
+  const [editorModule, setEditorModule] = useState<typeof import("./localEditor")>();
+  const { Editor, monaco } = editorModule ?? {};
   const [searchParams] = useSearchParams();
   // A shared link only fills the Sandbox: it never runs the query, which can be heavy and is
   // logged against the user, and never touches the saved queries.
@@ -70,13 +72,32 @@ const QueryPage: React.FC = () => {
   };
 
   useEffect(() => {
+    if (!autocompleteEnabled || editorModule) return;
+    let active = true;
+    import("./localEditor").then(
+      (editor) => {
+        if (active) setEditorModule(editor);
+      },
+      () => {
+        if (!active) return;
+        setAutocompleteEnabled(false);
+        toast.error("Could not load autocomplete. You can still edit and run SQL.");
+      }
+    );
+    return () => { active = false; };
+  }, [autocompleteEnabled, editorModule]);
+
+  useEffect(() => {
     if (!monaco) return;
+    let active = true;
+    let provider: IDisposable | undefined;
     const addSuggestions = async () => {
       const response = await getSchema();
+      if (!active) return;
       if (response.status === 200 && response.data) {
         const schemaData = response.data;
 
-        monaco.languages.registerCompletionItemProvider("sql", {
+        provider = monaco.languages.registerCompletionItemProvider("sql", {
           triggerCharacters: [" ", ".", ","],
           provideCompletionItems: (model, position) => {
             const textUntilPosition = model.getValueInRange({
@@ -224,7 +245,13 @@ const QueryPage: React.FC = () => {
         toast.error("Error fetching schema");
       }
     };
-    addSuggestions();
+    addSuggestions().catch(() => {
+      if (active) toast.error("Error fetching schema");
+    });
+    return () => {
+      active = false;
+      provider?.dispose();
+    };
   }, [monaco]);
 
   const editQuery = (text: string) => {
@@ -427,7 +454,9 @@ const QueryPage: React.FC = () => {
         </button>
       )}
 
-      {autocompleteEnabled ? (
+      {autocompleteEnabled && !Editor ? (
+        <p role="status" className="h-[200px] mb-3">Loading SQL editor…</p>
+      ) : autocompleteEnabled && Editor ? (
         <div className="border border-gray-300 rounded mb-3 shadow-sm">
           <Editor
             height="200px"
@@ -469,6 +498,9 @@ const QueryPage: React.FC = () => {
         <span className="font-medium">Autocomplete</span>
         <button
           type="button"
+          role="switch"
+          aria-label="Autocomplete"
+          aria-checked={autocompleteEnabled}
           onClick={toggleAutocomplete}
           className={`relative inline-flex h-6 w-12 items-center rounded-full transition-colors duration-300 focus:outline-none cursor-pointer ${
             autocompleteEnabled ? "bg-blue-500" : "bg-gray-300"
