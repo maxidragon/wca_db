@@ -122,6 +122,23 @@ test("site login and refresh keep the seven-day JWT out of JSON", async () => {
   }
 });
 
+test("protected responses are private and non-storable even when authentication fails", async () => {
+  const user = jwt.sign({ wcaUserId: 7 }, SECRET);
+  for (const [method, token, status] of [
+    ["GET", user, 200],
+    ["POST", user, 200],
+    ["GET", process.env.SERVICE_TOKEN, 200],
+    ["POST", process.env.SERVICE_TOKEN, 403],
+    ["GET", "invalid", 401],
+    ["GET", undefined, 401],
+  ]) {
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const response = await fetch(base + "/api/other", { method, headers });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+  }
+});
+
 test("only explicit opt-in persists the site cookie for seven days", async () => {
   for (const remember of [false, null, "true", 1, true]) {
     const response = await logIn("/auth/wca/login", { ...login, remember });

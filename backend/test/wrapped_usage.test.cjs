@@ -214,6 +214,7 @@ test("the endpoint counts the years it answers with, cached ones too", () =>
   withServer(store, async (get) => {
     const first = await get("/api/wrapped/2025adaa01/2026");
     assert.equal(first.status, 200);
+    assert.equal(first.headers.get("cache-control"), "private, max-age=600");
     await first.text();
     const headers = { "If-None-Match": first.headers.get("etag"), "Cache-Control": "max-age=0" };
     assert.equal((await get("/api/wrapped/2025ADAA01/2026", null, headers)).status, 304);
@@ -247,7 +248,11 @@ test("a year opens even when it cannot be counted", async () => {
 
 test("only the account in the settings sees the counts", () =>
   withServer(store, async (get) => {
-    const status = async (token) => (await get("/api/wrapped-usage", token)).status;
+    const status = async (token) => {
+      const response = await get("/api/wrapped-usage", token);
+      assert.equal(response.headers.get("cache-control"), "private, no-store");
+      return response.status;
+    };
     delete process.env.WRAPPED_USAGE_WCA_ID;
     assert.equal(await status(session(ADA.personId)), 403);
     assert.equal(await status(session(undefined)), 403);
@@ -272,7 +277,9 @@ test("without a file the counts are unavailable", () =>
   withServer(null, async (get) => {
     process.env.WRAPPED_USAGE_WCA_ID = ADA.personId;
     try {
-      assert.equal((await get("/api/wrapped-usage", session(ADA.personId))).status, 503);
+      const response = await get("/api/wrapped-usage", session(ADA.personId));
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get("cache-control"), "private, no-store");
     } finally {
       delete process.env.WRAPPED_USAGE_WCA_ID;
     }
@@ -293,7 +300,7 @@ test("overlapping polls share one report and later polls read fresh counts", asy
   const handler = getUsage({ summary: zone => { reads++; return store.summary(zone); } });
   const poll = async (time_zone) => {
     let result;
-    await handler({ query: { time_zone } }, { set() { return this; }, json(value) { result = value; } });
+    await handler({ query: { time_zone } }, { json(value) { result = value; } });
     return result;
   };
   const [first, second, other] = await Promise.all([poll("UTC"), poll("UTC"), poll("Europe/Warsaw")]);

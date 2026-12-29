@@ -227,7 +227,7 @@ export function getUsage(store: UsageStore | null): RequestHandler {
         pending.set(timeZone, work);
         ready = work.then(() => {}, () => {});
       }
-      res.set("Cache-Control", "no-store").json(await work);
+      res.json(await work);
     } catch (error) {
       console.error("Reading the opens of wrapped failed", error);
       res.status(503).json({ error: "The usage of Wrapped is unavailable. Please try again later." });

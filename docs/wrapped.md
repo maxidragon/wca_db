@@ -20,6 +20,8 @@ One competitor's year as one JSON document, for a separate app that shows it. Th
 
 `/wrapped-usage` shows how many different competitors had their year opened: today, this hour, in total, by hour, by day and by the year opened. It reads `GET /api/wrapped-usage?time_zone=Europe/Warsaw` again every 15 seconds while the page is visible. Days begin at midnight in the time zone asked for, UTC without one.
 
+The protected usage report and its errors carry `Cache-Control: private, no-store`. Public year responses keep their ten-minute browser cache.
+
 | Setting | |
 |---|---|
 | `WRAPPED_USAGE_DB` | The SQLite file with the counts, created when it is missing. The deploy puts it beside the releases. Unset or unusable, years still open, nothing is counted and the endpoint answers 503. |

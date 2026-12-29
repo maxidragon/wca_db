@@ -22,6 +22,8 @@ The tab keeps your **Keep me signed in for 7 days on this device** choice with t
 
 The browser sends credentials and `X-WCA-DB: browser` with API requests. Cookie requests require this custom header, and writes also require a trusted Origin. Tabs notify each other when the login changes and fetch the current profile from the backend. The API still accepts existing WCA bearer tokens and GET-only service tokens.
 
+Protected API routes set `Cache-Control: private, no-store` before checking credentials. This covers cookie sessions, bearer tokens and authentication errors. The backend still reuses cached computations for the current export.
+
 ## What a query may do
 
 A query must start with `SELECT`, `WITH` (followed somewhere by `SELECT`), `DESC` or `DESCRIBE`. Checking the first word is a convenience, not the security boundary; the database is.
