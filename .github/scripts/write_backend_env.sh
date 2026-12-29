@@ -3,11 +3,9 @@
 # script's environment. The service manager reads it as the backend's environment, and the import
 # and derived-table scripts source it. How it is written is in write_env.sh.
 #
-# JWT_SECRET falls back to a default written in the source, which would let anyone sign a login
-# token, so the script fails without it. Every other setting may be unset, which keeps the code's
-# default; an unset SERVICE_TOKEN leaves the service token disabled, an unset
-# IMPORT_HEALTHCHECK_URL sends the import no pings, and an unset WRAPPED_USAGE_WCA_ID shows the
-# usage of Wrapped to nobody.
+# Check JWT_SECRET before replacing the environment of the running release. The other
+# settings are optional. An unset SERVICE_TOKEN disables service access, an unset
+# IMPORT_HEALTHCHECK_URL sends no pings and an unset WRAPPED_USAGE_WCA_ID hides usage.
 set -euo pipefail
 
 SETTINGS=(
@@ -22,4 +20,5 @@ if [ "$#" -ne 1 ] || [ -z "$1" ]; then
   exit 2
 fi
 
+node "$(dirname "$0")/../../backend/src/jwt_secret.js"
 exec "$(dirname "$0")/write_env.sh" "$1" JWT_SECRET -- "${SETTINGS[@]}"

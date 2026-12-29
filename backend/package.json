@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "dist/index.js",
   "scripts": {
-    "dev": "nodemon",
+    "dev": "node dev.cjs",
     "start": "node dist/index.js",
     "build": "tsc",
     "test": "npm run build && node --test \"test/*.test.cjs\"",

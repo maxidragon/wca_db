@@ -6,6 +6,7 @@ const mysqlPromise = require("mysql2/promise");
 
 const { computeWrapped } = require("../dist/compute_wrapped");
 const { wrappedCodeVersion } = require("../dist/wrapped/code_version");
+process.env.JWT_SECRET = "test-jwt-secret";
 const { createWrappedApp, networkOf } = require("../dist/wrapped/endpoint");
 
 const socket = process.env.TEST_DB_SOCKET;
