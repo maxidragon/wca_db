@@ -29,6 +29,8 @@ The API exposes an authenticated `GET /api/person?wca_id=…`, which answers eve
 
 `GET /api/person/results?wca_id=…` answers the Results tab as `{ results }`, with the same 400 and 404. Results run newest competition first, then in the official event order, the final before the rounds leading to it. Each result carries its competition (`competition_id`, `competition_name`, `start_date`, `country_name`), its event (`event_id`, `event_name`, `event_rank`), `round_type_id`, `round_order` (qualification 0 to final 5), `pos`, `best`, `average`, `attempts`, `single_record`, `average_record`, `single_pr` and `average_pr`.
 
+If the profile or results lookup fails, the API returns 500 with a message naming the failed operation. Database details stay in the server logs.
+
 ## Performance
 
 The profile reads `statistics_entries` for attendance and solves, `statistics_places` for medals and `statistics_competitions` for the total events, rounds and competitors at each competition. Until all three exist it returns 503 naming `compute_statistics_entries.sh`. A round is a distinct event and round type, including for linked rounds. Only the competitor's own rounds are counted on request. The shared-competition count reads entries competition-first, in primary key order.

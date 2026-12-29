@@ -21,6 +21,8 @@ For a competition that has not ended yet (including one in progress), or has end
 
 `GET /api/achievements?competition_id=…` (authenticated) returns `competition`, whether the result is `projected`, `roster_size` (the people milestones are computed for, so newcomers are left out of a projected roster), `accepted_registrations` (every accepted, competing registration including newcomers, for a projected competition; `null` otherwise, and the page shows it in place of the roster size), the four milestone lists (`competition_milestones`, `delegate_milestones`, `successful_attempt_milestones` with the count before and after and whether it is `estimated`, and `together_milestones`), and a `methodology` sentence describing how it was computed. A missing ID, or one over 32 characters, returns 400; an unknown competition 404.
 
+If competition search or the achievements lookup fails, the endpoint returns 500 with a message naming the failed operation. Database details stay in the server logs.
+
 ## Performance
 
 Finished competitions sum `statistics_entries.solves` through the selected start date and ID. Missing or empty entries fall back to counting successful attempts directly. A synthetic roster of 50 over 200 competitions took about 70 ms for this aggregation instead of 3.8 seconds over raw attempts. Projections still read individual attempts because their historical rate includes DNS in its denominator. Each competition is cached once per export and day for the 50 most recently viewed.

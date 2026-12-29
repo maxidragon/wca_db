@@ -41,6 +41,8 @@ The tool fails closed: until `QUERY_DB_USER` is set, or if it names `DB_USER` or
 
 `GET /api/metadata` (not authenticated) returns the developer export's `export_timestamp`, or 404 before the first import.
 
+If the schema or metadata lookup fails, the API returns 500 with a short message and logs the database error on the server. Queries and exports still show the author any errors in their own SQL.
+
 ## Performance
 
 Every statement, `DESC` included, runs under `SET STATEMENT max_statement_time=…`, so MariaDB itself kills it after `QUERY_TIMEOUT_SECONDS` (default 60) and the pool connection is freed, rather than leaving the query running after the browser gave up. The user also carries a 60 second `MAX_STATEMENT_TIME` of its own as a backstop; the per-statement limit wins, so `QUERY_TIMEOUT_SECONDS` still applies. A paginated query runs its page and its count side by side, each under the same limit: a slow query costs one limit rather than two, but both must finish, so a query whose total cannot be counted in time is cancelled even if its first page was cheap.

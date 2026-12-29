@@ -21,13 +21,13 @@ function freePort() {
   });
 }
 
-// The whole app, started from an empty directory so that it finds no .env, with a database host
-// that cannot exist: everything asked of it here must be answered before any query runs.
+// The whole app with a stub database, started from an empty directory so that it finds no .env.
 before(async () => {
   directory = mkdtempSync(path.join(os.tmpdir(), "wca-http-test-"));
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, [path.resolve(__dirname, "../dist/index.js")], {
+  const stub = path.resolve(__dirname, "failing_database.cjs");
+  server = spawn(process.execPath, ["--require", stub, path.resolve(__dirname, "../dist/index.js")], {
     cwd: directory,
     env: {
       PORT: String(port),
@@ -48,6 +48,26 @@ before(async () => {
 after(() => {
   server?.kill();
   if (directory) rmSync(directory, { recursive: true, force: true });
+});
+
+test("internal database failures return only the public error for each operation", async () => {
+  const pair = "wca_id1=2025AAAA01&wca_id2=2025BBBB01";
+  for (const [route, error] of [
+    ["/api/metadata", "Could not load export metadata"],
+    ["/api/schema", "Could not load the database schema"],
+    [`/api/relations?${pair}`, "Could not load the relation"],
+    [`/api/competitions-together?${pair}`, "Could not load shared competitions"],
+    ["/api/best-ever-ranks?wca_id=2025AAAA01", "Could not load the best ever ranks"],
+    ["/api/person?wca_id=2025AAAA01", "Could not load the competitor profile"],
+    ["/api/person/results?wca_id=2025AAAA01", "Could not load the competitor results"],
+    ["/api/competitions/search?q=Open", "Could not search competitions"],
+    ["/api/achievements?competition_id=TestOpen2025", "Could not load achievements"],
+  ]) {
+    const headers = route === "/api/metadata" ? {} : { authorization };
+    const response = await fetch(base + route, { headers });
+    assert.equal(response.status, 500, route);
+    assert.deepEqual(await response.json(), { error }, route);
+  }
 });
 
 test("a query without a JSON body is malformed, not a server error", async () => {

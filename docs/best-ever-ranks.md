@@ -8,6 +8,8 @@ Every event with results is included, deprecated ones too. The region is the com
 
 `GET /api/best-ever-ranks?wca_id=…` (authenticated) returns `person` and `ranks`, one row per event, result type, region and period, ordered by event, single before average, world before continent before country. A missing or malformed WCA ID returns 400, an unknown one 404, and a missing or empty `best_ever_ranks` table 503.
 
+If the rank lookup fails after the table check, the API returns 500 with a short message. Database details stay in the server logs.
+
 ## How it is computed
 
 The table is precomputed by `backend/compute_best_ever_ranks.sh [--if-missing] [database]`, which runs `dist/compute_best_ever_ranks.js` (so the backend must be built first) and takes about fifteen minutes on the full export. The import runs it in the staging database before the swap, so the table always matches the export and is never missing from the live database; `update_database.sh` checks for the build before it downloads anything. Deploys run it with `--if-missing`. It builds `best_ever_ranks_new` and renames it into place, so a manual rerun keeps the previous table in service until the new one is ready.
