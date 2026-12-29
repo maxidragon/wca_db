@@ -13,14 +13,17 @@ process.env.QUERY_TIMEOUT_SECONDS = "1";
 const {
   EXPORT_MAX_BYTES,
   EXPORT_MAX_ROWS,
-  exportUserQuery,
+  exportUserQuery: exportForAccount,
   getSchema,
   isQueryTimeout,
   MAX_PAGE_BYTES,
   MAX_PAGE_SIZE,
   queryPoolConfig,
-  runUserQuery,
+  runUserQuery: runForAccount,
 } = require("../dist/query_tool");
+
+const runUserQuery = runForAccount.bind(null, 1);
+const exportUserQuery = exportForAccount.bind(null, 1);
 
 const socket = process.env.TEST_DB_SOCKET;
 let admin, queryPool;

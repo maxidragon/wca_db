@@ -41,6 +41,10 @@ The tool fails closed: until `QUERY_DB_USER` is set, or if it names `DB_USER` or
 
 ## API
 
+Each WCA account can run two Query Tool operations at once across tabs and sessions. `POST /api/query` and `POST /api/query/export` share this limit. A third operation gets HTTP 429 with `Retry-After: 1` and a message to wait for one to finish. It does not enter the database queue. Schema lookups, Statistics and other pages have no account limit from the Query Tool.
+
+The backend tracks active operations in memory per process. A page and its simultaneous count use one operation slot, even though they may use two database connections. Closing a tab or receiving an error for one statement leaves the slot occupied until all statements in the operation finish.
+
 `POST /api/query` (authenticated) takes a JSON body `{ "query": "…", "page": 1, "pageSize": 50 }` and returns `{ rows, page, pageSize, total }`. `page` defaults to 1 and `pageSize` to 50; `pageSize` may be at most 100, and a `page` or `pageSize` that is not a whole number in range returns 400 before anything runs. Without a configured read-only user both endpoints return 503. A query that fails the first-word check, has a `LIMIT` above 100, has duplicate column names or fails in the database returns 400 with the database's error message. A query cancelled for running too long returns 400 with `code: "QUERY_TIMEOUT"`. The 5 MiB page limit includes the entire UTF-8 JSON response, including pagination fields. An oversized page returns 400. Every query is logged with the WCA user who ran it.
 
 `POST /api/query/export` (authenticated) takes `{ "query": "…" }` and answers with the whole result as a CSV attachment: UTF-8 with a byte order mark (so Excel reads names outside ASCII correctly), a header row, CRLF line endings, fields quoted only when they hold a comma, a quote or a line break, and NULL as an empty field. It applies the same checks and errors as `POST /api/query`. An export over 100,000 data rows or 32 MiB returns 400 before the download starts. The byte limit includes the byte order mark, header, quoting and line endings.

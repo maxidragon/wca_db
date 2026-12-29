@@ -18,6 +18,35 @@ export function isQueryTimeout(err: any): boolean {
 /** A query the Query Tool refuses to run, with a message meant for its author. */
 export class QueryInputError extends Error {}
 
+export class QueryLimitError extends Error {}
+
+const activeQueries = new Map<number, number>();
+
+// Queries and exports share two slots per WCA account in this backend process.
+// Count an operation once even when fetching a page and its count in parallel.
+async function runStatements(
+  wcaUserId: number,
+  statement: string,
+  log: (sql: string) => void,
+  start: () => (Promise<void> | undefined)[]
+) {
+  const active = activeQueries.get(wcaUserId) ?? 0;
+  if (active >= 2) {
+    throw new QueryLimitError("You already have two queries or exports running. Wait for one to finish and try again.");
+  }
+  log(statement);
+  const statements = start();
+  activeQueries.set(wcaUserId, active + 1);
+  // Report the first error promptly, but hold the slot until the other statement
+  // has also finished. Closing the HTTP connection does not stop the SQL.
+  void Promise.allSettled(statements).then(() => {
+    const remaining = activeQueries.get(wcaUserId)! - 1;
+    if (remaining) activeQueries.set(wcaUserId, remaining);
+    else activeQueries.delete(wcaUserId);
+  });
+  await Promise.all(statements);
+}
+
 export type QueryPoolConfig =
   | { ok: true; options: mysql.PoolOptions }
   | { ok: false; reason: string };
@@ -157,6 +186,7 @@ function prepareUserQuery(q: string) {
  * its own LIMIT is paginated; every statement it sends runs under the same time limit.
  */
 export async function runUserQuery(
+  wcaUserId: number,
   pool: mysql.Pool,
   q: string,
   page: number,
@@ -171,7 +201,6 @@ export async function runUserQuery(
   }
   const { sql, ownLimit, describe } = prepareUserQuery(q);
   const statement = ownLimit ? sql : `${sql} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;
-  log(statement);
 
   // The text check in prepareUserQuery only selects the pagination strategy. Bound
   // the rows actually returned too. DESC always lists all columns of the table.
@@ -179,7 +208,7 @@ export async function runUserQuery(
   let rowBytes = 0;
   let total = 0;
   const tooLarge = "The result page exceeds 5 MiB. Select fewer columns or smaller values.";
-  await Promise.all([
+  await runStatements(wcaUserId, statement, log, () => [
     readRows(pool, statement, (row) => {
       if (!describe && rows.length >= (ownLimit ? MAX_PAGE_SIZE : pageSize)) {
         throw new QueryInputError("Too many rows for one page. Reduce the result or remove the LIMIT.");
@@ -214,6 +243,7 @@ function csvField(value: unknown): string {
 
 /** Keep only the encoded CSV until it is safe to send the entire attachment. */
 export async function exportUserQuery(
+  wcaUserId: number,
   pool: mysql.Pool,
   q: string,
   log: (sql: string) => void = () => {}
@@ -221,7 +251,6 @@ export async function exportUserQuery(
   const { sql, ownLimit } = prepareUserQuery(q);
   // One extra row distinguishes a complete file at the cap from an incomplete one.
   const statement = ownLimit ? sql : `${sql} LIMIT ${EXPORT_MAX_ROWS + 1}`;
-  log(statement);
 
   // Grow one buffer as needed, so sending a large export requires no second copy.
   let csv = Buffer.allocUnsafe(8192);
@@ -243,23 +272,25 @@ export async function exportUserQuery(
     bytes += csv.write(line, bytes);
   }
 
-  await readRows(
-    pool,
-    statement,
-    (row) => {
-      if (++count > EXPORT_MAX_ROWS) {
-        throw new QueryInputError(
-          `The result has more than ${EXPORT_MAX_ROWS.toLocaleString("en")} rows, too many to export. Narrow it down with a WHERE clause.`
-        );
+  await runStatements(wcaUserId, statement, log, () => [
+    readRows(
+      pool,
+      statement,
+      (row) => {
+        if (++count > EXPORT_MAX_ROWS) {
+          throw new QueryInputError(
+            `The result has more than ${EXPORT_MAX_ROWS.toLocaleString("en")} rows, too many to export. Narrow it down with a WHERE clause.`
+          );
+        }
+        append(columns.map((name) => row[name]));
+      },
+      (names) => {
+        // Field order also supplies the header of an empty result.
+        columns = names;
+        append(columns);
       }
-      append(columns.map((name) => row[name]));
-    },
-    (names) => {
-      // Field order also supplies the header of an empty result.
-      columns = names;
-      append(columns);
-    }
-  );
+    ),
+  ]);
   return csv.subarray(0, bytes);
 }
 
