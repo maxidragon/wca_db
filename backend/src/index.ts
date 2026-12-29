@@ -23,6 +23,7 @@ import {
   exportUserQuery,
   getSchema,
   isQueryTimeout,
+  QueryLimitError,
   QUERY_TIMEOUT_SECONDS,
   queryPoolConfig,
   runUserQuery,
@@ -598,9 +599,10 @@ app.get("/api/upcoming-competitions", ensureAuthenticated, async (req: Request, 
 
 app.use("/auth", webAuth);
 
-function queryRequester(req: Request): string {
-  const userData = req.user as { wcaUserId: number; username: string };
-  return `user ${userData.wcaUserId} (${userData.username})`;
+function queryRequester(req: Request) {
+  const { wcaUserId, username } = req.user as { wcaUserId: number; username: string };
+  if (!Number.isSafeInteger(wcaUserId) || wcaUserId < 1) return null;
+  return { wcaUserId, requestedBy: `user ${wcaUserId} (${username})` };
 }
 
 /** `what` names the work that ran out of time, for the message: "running it", "exporting it". */
@@ -611,6 +613,9 @@ function sendQueryError(res: Response, err: any, requestedBy: string, what: stri
       code: "QUERY_TIMEOUT",
       error: `Query cancelled: ${what} took longer than the ${QUERY_TIMEOUT_SECONDS} second limit. Narrow it down (a WHERE clause, fewer joins, a LIMIT) and try again.`,
     });
+  }
+  if (err instanceof QueryLimitError) {
+    return res.status(429).set("Retry-After", "1").json({ error: err.message });
   }
   res.status(400).json({ error: err.message });
 }
@@ -627,11 +632,13 @@ app.post(
     // Left out, they default; given, they must be valid, which runUserQuery checks.
     const page = body.page === undefined ? 1 : Number(body.page);
     const pageSize = body.pageSize === undefined ? 50 : Number(body.pageSize);
-    const requestedBy = queryRequester(req);
+    const requester = queryRequester(req);
+    if (!requester) return res.status(401).json({ error: "Invalid account" });
+    const { wcaUserId, requestedBy } = requester;
 
     try {
       res.json(
-        await runUserQuery(queryPool, q, page, pageSize, (sql) =>
+        await runUserQuery(wcaUserId, queryPool, q, page, pageSize, (sql) =>
           console.log(`Executing user-provided query: ${sql}, requested by ${requestedBy}`)
         )
       );
@@ -648,10 +655,12 @@ app.post(
     if (!queryPool) return res.status(503).json({ error: QUERY_TOOL_UNAVAILABLE });
 
     const q = (req.body && req.body.query) as string;
-    const requestedBy = queryRequester(req);
+    const requester = queryRequester(req);
+    if (!requester) return res.status(401).json({ error: "Invalid account" });
+    const { wcaUserId, requestedBy } = requester;
 
     try {
-      const csv = await exportUserQuery(queryPool, q, (sql) =>
+      const csv = await exportUserQuery(wcaUserId, queryPool, q, (sql) =>
         console.log(`Exporting user-provided query: ${sql}, requested by ${requestedBy}`)
       );
       // The byte order mark makes Excel read the file as UTF-8, so names outside ASCII survive.
