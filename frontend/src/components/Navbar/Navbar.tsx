@@ -101,6 +101,7 @@ function NavMenu({ group }: { group: NavGroup }) {
 }
 
 export interface NavbarUserInfo {
+  wcaUserId?: number;
   avatarUrl?: string;
   fullName?: string;
   username?: string;

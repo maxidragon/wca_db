@@ -16,7 +16,7 @@ import WrappedUsagePage from "./pages/WrappedUsagePage/WrappedUsagePage";
 import Navbar, { type NavbarUserInfo } from "./components/Navbar/Navbar";
 import { FaGithub } from "react-icons/fa";
 import { getMetadata } from "./utils/utils";
-import { SESSION_EXPIRED_EVENT } from "./utils/request";
+import { SESSION_EXPIRED_EVENT, TOKEN_NAME, USER_INFO_NAME } from "./utils/request";
 import toast from "react-hot-toast";
 import type { ReactNode } from "react";
 
@@ -129,6 +129,23 @@ function App() {
     toast.success("Logged out");
   };
 
+  // Remount the pages with a different account so no editor or saved view carries over.
+  useEffect(() => {
+    const syncSession = () => {
+      setToken(getToken());
+      setUserInfo(getUserInfo());
+    };
+    const onStorage = ({ key }: StorageEvent) => {
+      if (key === null || key === TOKEN_NAME || key === USER_INFO_NAME) syncSession();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", syncSession);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", syncSession);
+    };
+  }, []);
+
   // Several requests usually fail together, so the toast id shows the message once.
   useEffect(() => {
     const endSession = () => {
@@ -161,7 +178,7 @@ function App() {
       />
 
       <main className="flex-grow w-full max-w-7xl mx-auto p-4">
-        <Routes>
+        <Routes key={userInfo?.wcaUserId}>
           <Route path="/" element={(
             <ProtectedPage token={token} onLogin={handleWcaLogin}>
               <QueryPage token={token} />

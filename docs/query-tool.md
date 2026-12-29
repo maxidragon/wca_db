@@ -8,6 +8,8 @@ Write a query in the editor and click **Execute**. The editor completes table na
 
 A word starting with a colon, such as `:wca_id`, is a parameter: the page shows an input for each one and replaces every occurrence with its value, as typed, before sending the query. The value is pasted in unquoted, so a string needs its quotes in the query (`WHERE wca_id = ':wca_id'`).
 
+Saved queries belong to the WCA account that saved them in this browser. Switching accounts resets the editor in open tabs. **Import older queries from this browser** moves queries saved before accounts had separate lists into the current list after confirmation. Only import them if they are yours. Anyone with access to browser storage can still read the data.
+
 The **Sandbox** tab is a scratch query. **+** adds a saved query, kept in the browser's local storage, which saves every edit as you type; saved queries can be renamed and removed. **Share** copies a link with the query in its `query` parameter. Opening the link puts that SQL in the Sandbox without running it and leaves saved queries alone. Parameter values are left out of the link on purpose, since they can be personal; when a query has parameters, the Share message says so. A logged-out visitor keeps the link through the WCA login: the page they started from is kept in `sessionStorage` and restored once the login completes, which also holds for links to the other pages.
 
 ## What a query may do
