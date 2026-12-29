@@ -148,6 +148,7 @@ function siteUser(token?: string) {
 }
 
 export function ensureAuthenticated(req: Request, res: Response, next: NextFunction) {
+  res.set("Cache-Control", "private, no-store")
   const authHeader = req.headers.authorization
   // Explicit credentials take precedence. A service request must never inherit a user's rights.
   let token: string | undefined
@@ -161,7 +162,6 @@ export function ensureAuthenticated(req: Request, res: Response, next: NextFunct
   } else {
     token = sessionCookie(req)
     if (!token) return res.status(401).json({ error: "Unauthorized" })
-    res.set("Cache-Control", "private, no-store")
     if (!trustedBrowserRequest(req)) return res.status(403).json({ error: "Forbidden" })
   }
   const user = siteUser(token)

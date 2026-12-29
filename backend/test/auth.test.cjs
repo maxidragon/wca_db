@@ -16,6 +16,7 @@ function authenticate(method, authorization) {
   const req = { method, headers: authorization === undefined ? {} : { authorization } };
   const outcome = { status: null, body: null, nextCalled: false };
   const res = {
+    set() { return this; },
     status(code) {
       outcome.status = code;
       return this;
