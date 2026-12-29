@@ -234,7 +234,6 @@ jobs:
       - name: Activate release
         run: |
           set -euo pipefail
-          echo "ACTIVATED_AT=$(date +%s)" >> "$GITHUB_ENV"
           OUTGOING=""
           if [ -L "$APP_DIR/current" ]; then
             OUTGOING="$(readlink -f "$APP_DIR/current")"
@@ -266,9 +265,6 @@ jobs:
           done
 
           echo "::error::The backend did not become healthy; rolling back"
-          # Since activation only: this repository's run logs are public, and the old
-          # process's request logs are not theirs to read.
-          sudo journalctl -u "$SERVICE" --since "@$ACTIVATED_AT" --no-pager -o cat || true
           if [ -s "$APP_DIR/.previous" ] && [ "$(cat "$APP_DIR/.previous")" != "$RELEASE" ]; then
             ln -sfn "$(cat "$APP_DIR/.previous")" "$APP_DIR/current.new"
             mv -Tf "$APP_DIR/current.new" "$APP_DIR/current"
