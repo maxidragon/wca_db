@@ -6,6 +6,8 @@ Every event with results is included, deprecated ones too. The region is the com
 
 ## API
 
+A full [database queue](statistics.md#api) returns 503 and asks the caller to try again later.
+
 `GET /api/best-ever-ranks?wca_id=…` (authenticated) returns `person` and `ranks`, one row per event, result type, region and period, ordered by event, single before average, world before continent before country. A missing or malformed WCA ID returns 400, an unknown one 404, and a missing or empty `best_ever_ranks` table 503.
 
 If the rank lookup fails after the table check, the API returns 500 with a short message. Database details stay in the server logs.

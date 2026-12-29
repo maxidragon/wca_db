@@ -17,6 +17,8 @@ For a competition that has not ended yet (including one in progress), or has end
 
 ## API
 
+A full [database queue](statistics.md#api) returns 503 and asks the caller to try again later.
+
 `GET /api/competitions/search?q=…` (authenticated) returns up to 20 announced competitions whose ID or name contains the term, exact and prefix ID matches first, then those closest to today. The term must be 2–100 characters, otherwise 400. `with_qualifications=1` limits it to competitions with qualification requirements; the Qualifications page uses it.
 
 `GET /api/achievements?competition_id=…` (authenticated) returns `competition`, whether the result is `projected`, `roster_size` (the people milestones are computed for, so newcomers are left out of a projected roster), `accepted_registrations` (every accepted, competing registration including newcomers, for a projected competition; `null` otherwise, and the page shows it in place of the roster size), the four milestone lists (`competition_milestones`, `delegate_milestones`, `successful_attempt_milestones` with the count before and after and whether it is `estimated`, and `together_milestones`), and a `methodology` sentence describing how it was computed. A missing ID, or one over 32 characters, returns 400; an unknown competition 404.

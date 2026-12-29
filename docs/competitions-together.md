@@ -10,6 +10,8 @@ Unlike Relations, every competition counts here, including those held in several
 
 ## API
 
+A full [database queue](statistics.md#api) returns 503 and asks the caller to try again later.
+
 `GET /api/competitions-together?wca_id1=…&wca_id2=…` (authenticated) returns `person1` and `person2` with their names, `competitions` (`id`, `name`, `start_date`), and `podiums` (`competition_id`, `competition_name`, `start_date`, `event_id`, `event_name`, and each one's place as `pos1` and `pos2`), and `delegated` and `organized` (`id`, `name`, `start_date`). A missing or malformed WCA ID returns 400, an unknown one 404. Podiums come from `statistics_places`, so until that table exists the endpoint returns 503 naming the script to run.
 
 If the lookup fails after the table check, the API returns 500 with a short message. Database details stay in the server logs.

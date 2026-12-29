@@ -2,6 +2,7 @@ import { Worker } from "node:worker_threads";
 import type { PairPage, RosterFilters } from "./competition_pairs_worker";
 import { createHash } from "node:crypto";
 import { Pool, RowDataPacket } from "mysql2/promise";
+import { QueueFullError, isQueueFull } from "./database_queue";
 import { STATISTICS } from "./statistics_catalog";
 
 export class StatisticsInputError extends Error {}
@@ -85,7 +86,8 @@ async function tablesReady(pool: Pool, tables: string[]): Promise<boolean> {
       `SELECT ${checks.join(" AND ")} AS ok`,
     );
     return Boolean(row?.ok);
-  } catch {
+  } catch (error) {
+    if (isQueueFull(error)) throw error;
     return false;
   }
 }
@@ -824,7 +826,13 @@ export function buildStatisticsQuery(
 
 // Keep at most one export's worth of rosters in flight per process. Requests
 // for the same chunk are already coalesced by createStatisticsService.
+const MAX_PAIR_JOBS = 3; // One running and two waiting, before loading rosters.
+let pairJobs = 0;
 let pairQueue = Promise.resolve();
+function releasePairJob() {
+  pairJobs--;
+}
+
 async function competitionPairs(
   pool: Pool,
   sql: string,
@@ -899,14 +907,13 @@ export async function getStatistics(
     export_timestamp: options.export_timestamp,
   };
   if (query.pairs) {
+    if (pairJobs >= MAX_PAIR_JOBS) throw new QueueFullError();
+    pairJobs++;
     const { pairs } = query;
     const task = pairQueue.then(() =>
       competitionPairs(pool, query.sql, query.params, pairs, filters),
     );
-    pairQueue = task.then(
-      () => {},
-      () => {},
-    );
+    pairQueue = task.then(releasePairJob, releasePairJob);
     return { ...response, ...(await task) };
   }
   const [rows] = await pool.query<RowDataPacket[]>(
@@ -1001,7 +1008,8 @@ export async function readStoredChunk(
     );
     const value = rows[0]?.value;
     return typeof value === "string" ? JSON.parse(value) : undefined;
-  } catch {
+  } catch (error) {
+    if (isQueueFull(error)) throw error;
     return undefined;
   }
 }

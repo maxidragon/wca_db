@@ -1,3 +1,4 @@
+import { isQueueFull } from "./database_queue";
 import { Pool, RowDataPacket } from "mysql2/promise";
 
 export interface BestEverRankRow extends RowDataPacket {
@@ -21,7 +22,8 @@ export async function bestEverRanksReady(pool: Pool): Promise<boolean> {
       "SELECT 1 AS ok FROM best_ever_ranks LIMIT 1"
     );
     return !!row;
-  } catch {
+  } catch (error) {
+    if (isQueueFull(error)) throw error;
     return false;
   }
 }

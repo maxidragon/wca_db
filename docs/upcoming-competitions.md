@@ -33,6 +33,8 @@ The map uses Leaflet with OpenStreetMap tiles, loaded only when the map is opene
 
 ## API
 
+A full [database queue](statistics.md#api) returns 503 and asks the caller to try again later.
+
 `GET /api/upcoming-competitions/options` (authenticated) returns `regions` (World, continents, countries without the multi-country regions) and `events` (current events, in order).
 
 `GET /api/upcoming-competitions` (authenticated) takes `q` (at most 100 characters), `region`, `from` and `to` (`YYYY-MM-DD`), `events` (comma-separated, all required), `championships` (`include`, `exclude` or `only`), `min_limit` and `max_limit` (whole numbers), `registration` (comma-separated `not_open`, `open`, `full`, `closed`), `new_countries=1`, `duration` (`any`, `single` or `multi`), `weekend` (`any`, `only` or `includes`; the old `0` and `1` still mean `any` and `only`), `near` (`latitude,longitude` in degrees), `radius_km` (1–20038, needs `near`), `sort` (`date`, or `distance`, which needs `near`) and `registered` (`all`, `only` or `hide`). With `near`, each competition carries `distance_km`, rounded to whole kilometres, or null without a venue. It returns every match ordered by start date, or by distance, without pagination, as `competitions` with `total`, `viewer_wca_id`, and `competed_countries` (how many countries the viewer has competed in, when `new_countries=1`). A malformed or unknown value returns 400, and so does `new_countries=1` from an account without a WCA ID, or `registered=only|hide` without a WCA account; the service token has neither. Each competition carries `my_registration` (`accepted`, `pending`, `waiting_list` or null), and `can_filter_registrations` says whether the viewer has a WCA account.

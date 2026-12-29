@@ -34,6 +34,8 @@ All four lists show counts, including zero, and run newest first. Old [Competiti
 
 ## API
 
+A full [database queue](statistics.md#api) returns 503 and asks the caller to try again later.
+
 `GET /api/compare?ids=…` (authenticated) takes `ids` (two to six different WCA IDs, comma-separated), and optionally `from` and `to` (`YYYY-MM-DD`) and `event` (an event ID). Malformed input returns 400, and unknown WCA IDs a 404 naming them.
 
 It returns the filters, `events` (every event any of them ever competed in, whatever the filters), `persons` in the order asked for and `head_to_head` with one entry per pair. Each person has `totals`, `bests` (`event_id`, `single` and `average`, each a `result` with `world_rank`, `continent_rank` and `country_rank`, null within a timeframe) and `titles` (competition, event, `scope` of `world`, `continental`, `national` or `other`, and the `championship` it was). Each pair has `wca_id1`, `wca_id2`, the `competitions` both have results from, `rounds`, `wins1` and `wins2`, and the same three by event.

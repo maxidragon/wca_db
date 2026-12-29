@@ -29,6 +29,7 @@ before(async () => {
   const stub = path.resolve(__dirname, "failing_database.cjs");
   server = spawn(process.execPath, ["--require", stub, path.resolve(__dirname, "../dist/index.js")], {
     cwd: directory,
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
     env: {
       PORT: String(port),
       JWT_SECRET: SECRET,
@@ -123,4 +124,50 @@ test("comparing competitors rejects malformed input before any query runs", asyn
     assert.equal(response.status, 400, query);
   }
   assert.equal((await fetch(`${base}/api/compare?ids=2025AAAA01,2025BBBB01`)).status, 401);
+});
+
+test("full database queues give a retryable 503, including table checks and SQL exports", {
+  timeout: 10_000,
+}, async () => {
+  const setBusy = (busy) => new Promise((resolve) => {
+    server.once("message", resolve);
+    server.send(busy);
+  });
+  const sql = {
+    method: "POST",
+    headers: { authorization, "Content-Type": "application/json" },
+    body: JSON.stringify({ query: "SELECT 1" }),
+  };
+
+  await setBusy(true);
+  try {
+    for (const route of [
+      "/api/metadata",
+      "/api/schema",
+      "/api/statistics",
+      "/api/statistics/options",
+      "/api/relations?wca_id1=2025AAAA01&wca_id2=2025BBBB01",
+      "/api/person?wca_id=2025AAAA01",
+      "/api/best-ever-ranks?wca_id=2025AAAA01",
+      "/api/compare?ids=2025AAAA01,2025BBBB01",
+      "/api/query",
+      "/api/query/export",
+      "/api/wrapped/2025AAAA01/2025",
+    ]) {
+      const options = route.startsWith("/api/query") ? sql : { headers: { authorization } };
+      const response = await fetch(base + route, options);
+      assert.equal(response.status, 503, route);
+      assert.deepEqual(await response.json(), {
+        error: route.startsWith("/api/wrapped/")
+          ? "Wrapped is unavailable. Please try again later."
+          : "The server is busy. Please try again later.",
+      }, route);
+    }
+  } finally {
+    await setBusy(false);
+  }
+
+  const response = await fetch(base + "/api/query", sql);
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "Invalid query" });
 });
