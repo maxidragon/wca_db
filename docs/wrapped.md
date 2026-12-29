@@ -10,7 +10,7 @@ One competitor's year as one JSON document, for a separate app that shows it. Th
 | 400 | Not a WCA ID, or not one of the years on offer. |
 | 404 | No results and nothing delegated or organized that year. `person` names the competitor and their last competition, or is null when nobody has that WCA ID. |
 | 429 | More than 60 requests in a minute from one address, or from one /64 network with IPv6. Counted in memory. |
-| 503 | The table is missing or empty, or the database cannot be read. |
+| 503 | The table is missing or empty, the database cannot be read, or all eight waiting slots for the four dedicated connections are taken. Retry later. |
 
 ## The login
 

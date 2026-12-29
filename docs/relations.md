@@ -6,6 +6,8 @@ Competitions held in several places at once do not link anyone, because their co
 
 ## API
 
+A full [database queue](statistics.md#api) returns 503 and asks the caller to try again later.
+
 `GET /api/relations?wca_id1=…&wca_id2=…` (authenticated) returns `chain`, the competitors from the first to the second with their names, and `connections`, the competitions shared by each adjacent pair. No chain returns both empty. A missing or malformed WCA ID returns 400, an unknown one 404, and a missing or empty `linkings` table 503.
 
 If the search fails after the linkings check, the API returns 500 with a short message. Database details stay in the server logs.

@@ -5,6 +5,7 @@ import cors from "cors";
 import morgan from "morgan";
 import mysql, { RowDataPacket } from "mysql2/promise";
 import { webAuth, ensureAuthenticated } from "./wca_oauth";
+import { isQueueFull, poolLimits } from "./database_queue";
 import { frontendOrigin } from "./web_session";
 import { getChain, competitionsTogether, podiumsTogether, staffedTogether } from "./relations";
 import { createAchievementsService, searchCompetitions } from "./achievements";
@@ -61,9 +62,9 @@ const database = {
   database: process.env.DB_NAME || "wca",
   waitForConnections: true,
 };
-const pool = mysql.createPool({ ...database, connectionLimit: 10 });
+const pool = mysql.createPool({ ...database, ...poolLimits(10) });
 // Of its own, so that long statistics queries and public visitors never wait for each other.
-const wrappedPool = mysql.createPool({ ...database, connectionLimit: 4 });
+const wrappedPool = mysql.createPool({ ...database, ...poolLimits(4) });
 
 const usageStore = usageStoreFromEnv();
 // Before the CORS below, which lets in only the frontend.
@@ -95,7 +96,12 @@ const getNemeses = createNemesesService(pool);
 const achievementsService = createAchievementsService(pool);
 const upcomingCompetitionsService = createUpcomingCompetitionsService(pool);
 
+function sendBusy(res: Response) {
+  return res.status(503).json({ error: "The server is busy. Please try again later." });
+}
+
 function sendInternalError(res: Response, message: string, err: unknown) {
+  if (isQueueFull(err)) return sendBusy(res);
   console.error(message, err);
   res.status(500).json({ error: message });
 }
@@ -103,22 +109,24 @@ function sendInternalError(res: Response, message: string, err: unknown) {
 app.get("/api/statistics/options", ensureAuthenticated, async (_req: Request, res: Response) => {
   try {
     res.json(await statisticsService.options());
-  } catch {
+  } catch (err) {
+    if (isQueueFull(err)) return sendBusy(res);
     res.status(503).json({ error: "Statistics data is unavailable. Please try again later." });
   }
 });
 
 app.get("/api/statistics", ensureAuthenticated, async (req: Request, res: Response) => {
-  if (!(await statisticsTablesReady(pool, req.query.statistic))) {
-    return res.status(503).json({
-      error: "Statistics entries not yet computed. Run backend/compute_statistics_entries.sh.",
-    });
-  }
   try {
+    if (!(await statisticsTablesReady(pool, req.query.statistic))) {
+      return res.status(503).json({
+        error: "Statistics entries not yet computed. Run backend/compute_statistics_entries.sh.",
+      });
+    }
     res.json(await statisticsService.get(req.query));
   } catch (err: unknown) {
     if (err instanceof StatisticsInputError) return res.status(400).json({ error: err.message });
     if (isQueryTimeout(err)) return res.status(408).json({ error: "Statistics took too long to compute. Narrow the filters and try again." });
+    if (isQueueFull(err)) return sendBusy(res);
     console.error("Statistics query failed", err);
     res.status(503).json({ error: "Statistics data is unavailable. Please try again later." });
   }
@@ -174,7 +182,8 @@ app.get("/api/relations", ensureAuthenticated, async (req: Request, res: Respons
         error: "Linkings not yet computed. Please try again later.",
       });
     }
-  } catch {
+  } catch (err) {
+    if (isQueueFull(err)) return sendBusy(res);
     return res.status(503).json({
       error: "Linkings table missing. Please try again later.",
     });
@@ -233,13 +242,13 @@ app.get("/api/competitions-together", ensureAuthenticated, async (req: Request, 
     return res.status(400).json({ error: "Invalid WCA ID format (expected e.g. 2009ZEMD01)" });
   }
 
-  if (!(await statisticsPlacesReady(pool))) {
-    return res.status(503).json({
-      error: "Statistics places not yet computed. Run backend/compute_statistics_entries.sh.",
-    });
-  }
-
   try {
+    if (!(await statisticsPlacesReady(pool))) {
+      return res.status(503).json({
+        error: "Statistics places not yet computed. Run backend/compute_statistics_entries.sh.",
+      });
+    }
+
     const [persons] = await pool.query<RowDataPacket[]>(
       "SELECT wca_id, name FROM persons WHERE wca_id IN (?, ?) AND sub_id = 1",
       [wca_id1, wca_id2]
@@ -281,13 +290,13 @@ app.get("/api/best-ever-ranks", ensureAuthenticated, async (req: Request, res: R
     return res.status(400).json({ error: "Invalid WCA ID format (expected e.g. 2009ZEMD01)" });
   }
 
-  if (!(await bestEverRanksReady(pool))) {
-    return res.status(503).json({
-      error: "Best ever ranks not yet computed. Please try again later.",
-    });
-  }
-
   try {
+    if (!(await bestEverRanksReady(pool))) {
+      return res.status(503).json({
+        error: "Best ever ranks not yet computed. Please try again later.",
+      });
+    }
+
     const ranks = await getBestEverRanks(pool, wca_id);
     if (!ranks) {
       return res.status(404).json({ error: "WCA ID not found" });
@@ -308,13 +317,13 @@ app.get("/api/person", ensureAuthenticated, async (req: Request, res: Response) 
     return res.status(400).json({ error: "Invalid WCA ID format (expected e.g. 2009ZEMD01)" });
   }
 
-  if (!(await profileTablesReady(pool))) {
-    return res.status(503).json({
-      error: "Statistics tables not yet computed. Run backend/compute_statistics_entries.sh.",
-    });
-  }
-
   try {
+    if (!(await profileTablesReady(pool))) {
+      return res.status(503).json({
+        error: "Statistics tables not yet computed. Run backend/compute_statistics_entries.sh.",
+      });
+    }
+
     const profile = await getPersonProfile(pool, wca_id);
     if (!profile) {
       return res.status(404).json({ error: "WCA ID not found" });
@@ -361,8 +370,7 @@ app.get("/api/compare", ensureAuthenticated, async (req: Request, res: Response)
     res.json(comparison);
   } catch (err: unknown) {
     if (err instanceof CompareInputError) return res.status(400).json({ error: err.message });
-    console.error("Compare query failed", err);
-    res.status(500).json({ error: "Could not compare the competitors" });
+    sendInternalError(res, "Could not compare the competitors", err);
   }
 });
 
@@ -377,8 +385,7 @@ app.get("/api/compare/rounds", ensureAuthenticated, async (req: Request, res: Re
     res.json(result);
   } catch (err: unknown) {
     if (err instanceof CompareInputError) return res.status(400).json({ error: err.message });
-    console.error("Compare rounds query failed", err);
-    res.status(500).json({ error: "Could not load the rounds" });
+    sendInternalError(res, "Could not load the rounds", err);
   }
 });
 
@@ -410,8 +417,7 @@ app.get("/api/nemeses", ensureAuthenticated, async (req: Request, res: Response)
     if (isQueryTimeout(err)) {
       return res.status(408).json({ error: "Nemeses took too long to compute. Please try again later." });
     }
-    console.error("Nemeses query failed", err);
-    res.status(500).json({ error: "Could not load the nemeses" });
+    sendInternalError(res, "Could not load the nemeses", err);
   }
 });
 
@@ -447,8 +453,7 @@ app.get("/api/what-place", ensureAuthenticated, async (req: Request, res: Respon
     if (isQueryTimeout(err)) {
       return res.status(408).json({ error: "The place took too long to compute. Please try again later." });
     }
-    console.error("What place query failed", err);
-    res.status(500).json({ error: "Could not work out the place" });
+    sendInternalError(res, "Could not work out the place", err);
   }
 });
 
@@ -508,8 +513,7 @@ async function sendQualifications(res: Response, load: () => Promise<unknown | n
     if (isQueryTimeout(err)) {
       return res.status(408).json({ error: "Qualifications took too long to compute. Please try again later." });
     }
-    console.error("Qualifications query failed", err);
-    res.status(500).json({ error: "Could not load the qualifications" });
+    sendInternalError(res, "Could not load the qualifications", err);
   }
 }
 
@@ -573,8 +577,7 @@ app.get(
     try {
       res.json(await upcomingCompetitionsService.options());
     } catch (err: unknown) {
-      console.error("Upcoming competitions options failed", err);
-      res.status(500).json({ error: "Could not load the filters" });
+      sendInternalError(res, "Could not load the filters", err);
     }
   }
 );
@@ -592,8 +595,7 @@ app.get("/api/upcoming-competitions", ensureAuthenticated, async (req: Request, 
     if (err instanceof UpcomingCompetitionsInputError) {
       return res.status(400).json({ error: err.message });
     }
-    console.error("Upcoming competitions query failed", err);
-    res.status(500).json({ error: "Could not load the upcoming competitions" });
+    sendInternalError(res, "Could not load the upcoming competitions", err);
   }
 });
 
@@ -607,6 +609,7 @@ function queryRequester(req: Request) {
 
 /** `what` names the work that ran out of time, for the message: "running it", "exporting it". */
 function sendQueryError(res: Response, err: any, requestedBy: string, what: string) {
+  if (isQueueFull(err)) return sendBusy(res);
   if (isQueryTimeout(err)) {
     console.log(`Query cancelled after ${QUERY_TIMEOUT_SECONDS}s, requested by ${requestedBy}`);
     return res.status(400).json({

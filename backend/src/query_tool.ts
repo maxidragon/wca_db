@@ -1,3 +1,4 @@
+import { poolLimits } from "./database_queue";
 import type { PoolConnection } from "mysql2";
 import mysql, { RowDataPacket } from "mysql2/promise";
 
@@ -75,7 +76,7 @@ export function queryPoolConfig(env: NodeJS.ProcessEnv = process.env): QueryPool
       password: env.QUERY_DB_PASS || "",
       database: env.DB_NAME || "wca",
       waitForConnections: true,
-      connectionLimit: 10,
+      ...poolLimits(10),
       // Dates and times as the database stores them. Parsed into a JS Date they would reach the
       // page as a UTC timestamp, and a DATE would shift to the day before on a server east of UTC.
       dateStrings: true,

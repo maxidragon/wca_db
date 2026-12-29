@@ -1,6 +1,7 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const mysql = require("mysql2/promise");
+const { QueueFullError } = require("../dist/database_queue");
 const { STATISTICS } = require("../dist/statistics_catalog");
 const {
   parseStatisticsFilters,
@@ -1085,6 +1086,48 @@ function fakeStatisticsPool() {
       state.statements.filter((s) => s.sql.includes("RANK() OVER")).length,
   };
 }
+
+test("the pair queue shares chunks, rejects overflow and frees slots after failure and success", {
+  timeout: 5000,
+}, async () => {
+  const { pool } = fakeStatisticsPool();
+  const query = pool.query;
+  let release;
+  const blocked = new Promise((resolve) => { release = resolve; });
+  let loads = 0;
+  pool.query = async (sql, params) => {
+    if (!sql.includes("FROM statistics_rosters")) return query(sql, params);
+    if (++loads === 1) {
+      await blocked;
+      throw new Error("Roster read failed");
+    }
+    return [[]];
+  };
+  const service = createStatisticsService(pool);
+  await service.options();
+  const page = (page) => service.get({ statistic: "most-competitions-together", page: String(page) });
+  const failed = assert.rejects(page(1), /Roster read failed/);
+  const queued = [page(11), page(12), page(21)];
+  await assert.rejects(page(31), QueueFullError);
+  assert.equal(loads, 1);
+  release();
+  await failed;
+  await Promise.all(queued);
+  assert.equal(loads, 3);
+  await Promise.all([page(1), page(31), page(41)]);
+  assert.equal(loads, 6);
+});
+
+test("a full pool during the stored lookup does not trigger a live computation", async () => {
+  const { pool, state, computations } = fakeStatisticsPool();
+  const service = createStatisticsService(pool);
+  state.storedError = new Error("Queue limit reached.");
+  await assert.rejects(service.get({}), state.storedError);
+  assert.equal(computations(), 0);
+  state.storedError = undefined;
+  await service.get({});
+  assert.equal(computations(), 1);
+});
 
 test("adjacent pages share one computation, concurrent requests share chunks, and chunk boundaries preserve ranks", async () => {
   const { pool, computations } = fakeStatisticsPool();

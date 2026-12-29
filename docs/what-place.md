@@ -14,6 +14,8 @@ Times are typed as on WCA Live: digits only, read from the right, so `950` is 9.
 
 ## API
 
+A full [database queue](statistics.md#api) returns 503 and asks the caller to try again later.
+
 `GET /api/what-place?event_id=333&type=single|average&result=950&wca_id=…` (authenticated; `wca_id` is optional) returns `places` (`world`, `continent`, `country`), `person`, and `current`, the competitor's personal best with its ranks. `result` is a WCA attempt result: centiseconds, moves (times 100 for an average) or an encoded multi-blind result. Without a competitor the regional places, `person` and `current` are null; a regional rank the competitor does not hold is null too. Malformed input returns 400, and an unknown WCA ID or an event nobody is ranked in 404.
 
 ## Performance

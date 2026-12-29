@@ -4,6 +4,8 @@ The **Nemeses** navigation tab (`/nemeses`) takes a WCA ID and lists every compe
 
 ## API
 
+A full [database queue](statistics.md#api) returns 503 and asks the caller to try again later.
+
 The API exposes an authenticated `GET /api/nemeses?wca_id=…&region=world|continent|country&page=…`, returning 100 nemeses a page ordered by name, with the counts for all three regions. An unknown ID returns 404; a malformed ID, region or page returns 400.
 
 ## Performance

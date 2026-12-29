@@ -1,6 +1,7 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const mysql = require("mysql2/promise");
+const { isQueueFull, poolLimits } = require("../dist/database_queue");
 const { Readable } = require("node:stream");
 const { EventEmitter } = require("node:events");
 const { randomBytes } = require("node:crypto");
@@ -122,6 +123,8 @@ test("the Query Tool stays off without a query user of its own", () => {
   assert.equal(config.options.password, "query-secret");
   assert.equal(config.options.database, "wca");
   assert.equal(config.options.dateStrings, true);
+  assert.equal(config.options.connectionLimit, 10);
+  assert.equal(config.options.queueLimit, 20);
 });
 
 // A lazy source so that the tests can observe exactly when reading stops.
@@ -271,6 +274,33 @@ test("a page larger than the cap, or a malformed page, is refused before the dat
   const { sent } = counting;
   await runUserQuery(counting, "SELECT id FROM persons", 1, MAX_PAGE_SIZE);
   assert.match(sent[0], new RegExp(`LIMIT ${MAX_PAGE_SIZE} OFFSET 0$`));
+});
+
+test("mysql2 rejects excess queries and serves queued work once a connection frees up", {
+  skip: !socket, timeout: 5000,
+}, async () => {
+  const limited = mysql.createPool({
+    socketPath: socket,
+    user: queryUser,
+    password: queryPassword,
+    database,
+    ...poolLimits(1),
+  });
+  try {
+    const held = await limited.getConnection();
+    const waiting = [limited.query("SELECT 1"), limited.query("SELECT 2")];
+    try {
+      await assert.rejects(limited.query("SELECT 3"), isQueueFull);
+      await assert.rejects(exportUserQuery(limited, "SELECT 4"), isQueueFull);
+    } finally {
+      held.release();
+      await Promise.all(waiting);
+    }
+    const result = await runUserQuery(limited, "SELECT 5 AS n LIMIT 1", 1, 1);
+    assert.deepEqual(result.rows, [{ n: 5 }]);
+  } finally {
+    await limited.end();
+  }
 });
 
 test("the query user reads the app database, paginated", { skip: !socket }, async () => {

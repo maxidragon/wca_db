@@ -22,6 +22,8 @@ Each WCA account has its own list in this browser. If you have older views saved
 
 ## API
 
+A full [database queue](statistics.md#api) returns 503 and asks the caller to try again later.
+
 The API exposes an authenticated `GET /api/qualifications?competition_id=…&list=unique|<event id>&region=…&page=…`, returning 100 competitors a page with every requirement and its count. `region` takes the same ids as the statistics, `World` by default, a continent or a country, and `competed_since=YYYY-MM-DD` keeps competitors with a result at a competition that ended on or after that date. An unknown competition returns 404; a malformed page, an unknown region, or a list that is not a checked event at the competition, returns 400. `GET /api/qualifications/custom?requirements=…&deadline=YYYY-MM-DD&list=…&region=…&page=…` does the same for a custom set: `requirements` is comma-separated `event:single|average:limit`, where the limit is the attempt result a qualifying result must be strictly better than, or `any`; at most one per event and twenty in all. Without `deadline` every result counts. Both return the logged-in competitor's WCA ID and name as `viewer_wca_id` and `viewer_name`, and as `viewer` their row and place in the filtered list, or null when they are not in it. A malformed set, an unknown event, or a malformed deadline returns 400. `GET /api/competitions/search` takes `with_qualifications=1` to limit the search to competitions with requirements.
 
 If [competition search](achievements.md#api) fails, the API returns 500 with a short message. Database details stay in the server logs.

@@ -25,6 +25,8 @@ Every row in the Competitions, Delegated and Organized tabs carries its number i
 
 ## API
 
+A full [database queue](statistics.md#api) returns 503 and asks the caller to try again later.
+
 The API exposes an authenticated `GET /api/person?wca_id=…`, which answers everything but the Results tab in one response: an unknown ID returns 404, a malformed one 400. Each of `competitions` carries its `number`, and `delegated` and `organized` list `id`, `name`, `start_date`, `city_name`, `country_id`, `country_name` and `number`, newest first.
 
 `GET /api/person/results?wca_id=…` answers the Results tab as `{ results }`, with the same 400 and 404. Results run newest competition first, then in the official event order, the final before the rounds leading to it. Each result carries its competition (`competition_id`, `competition_name`, `start_date`, `country_name`), its event (`event_id`, `event_name`, `event_rank`), `round_type_id`, `round_order` (qualification 0 to final 5), `pos`, `best`, `average`, `attempts`, `single_record`, `average_record`, `single_pr` and `average_pr`.
@@ -37,4 +39,4 @@ The profile reads `statistics_entries` for attendance and solves, `statistics_pl
 
 In a local MariaDB benchmark with 200 synthetic competitions of 100 people and ten results each, building the totals took 0.70 s and 16 KiB of InnoDB data. For someone at all 200 competitions, the median time over five reads of competition and personal round counts fell from 895 ms to 2.5 ms. This measures the aggregation alone.
 
-The results endpoint reads neither, so it needs no 503. It reads the competitor's results and their attempts by person, then fetches the names of their competitions by ID and attaches them in Node. Joining competitions, countries and events onto every result took around a second for a competitor with thousands of results, even with the cache warm; reading them apart takes tens of milliseconds. A competitor nobody has opened since the server started still pays for reading their results from disk, but the profile reads the same rows first, so the Results tab usually finds them cached.
+The results endpoint skips these table checks. It reads the competitor's results and their attempts by person, then fetches the names of their competitions by ID and attaches them in Node. Joining competitions, countries and events onto every result took around a second for a competitor with thousands of results, even with the cache warm; reading them apart takes tens of milliseconds. A competitor nobody has opened since the server started still pays for reading their results from disk, but the profile reads the same rows first, so the Results tab usually finds them cached.
