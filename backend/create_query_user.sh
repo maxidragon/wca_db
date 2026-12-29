@@ -9,7 +9,7 @@ set -euo pipefail
 # can grant, which the app's own DB_USER should not have to be. Re-run it after changing
 # QUERY_DB_PASS; it also strips anything granted to the user by hand since.
 #
-# Connects as DB_USER unless ADMIN_DB_USER / ADMIN_DB_PASS name another account. The user
+# Connects as ADMIN_DB_USER with the optional ADMIN_DB_PASS. The user
 # is created for QUERY_DB_USER_HOST (default localhost), which must match the host the
 # backend connects from as the database server sees it.
 #
@@ -22,10 +22,9 @@ if [ -f "$SCRIPT_DIR/.env" ]; then
   set +a
 fi
 
-DB_USER="${DB_USER:-root}"
 DB_NAME="${DB_NAME:-wca}"
-ADMIN_DB_USER="${ADMIN_DB_USER:-$DB_USER}"
-ADMIN_DB_PASS="${ADMIN_DB_PASS:-${DB_PASS:-}}"
+: "${ADMIN_DB_USER:?Set ADMIN_DB_USER to an account that can grant}"
+ADMIN_DB_PASS="${ADMIN_DB_PASS:-}"
 QUERY_DB_USER="${QUERY_DB_USER:-}"
 QUERY_DB_PASS="${QUERY_DB_PASS:-}"
 QUERY_DB_USER_HOST="${QUERY_DB_USER_HOST:-localhost}"
@@ -34,7 +33,7 @@ if [ -z "$QUERY_DB_USER" ] || [ -z "$QUERY_DB_PASS" ]; then
   echo "Set QUERY_DB_USER and QUERY_DB_PASS in .env first." >&2
   exit 1
 fi
-if [ "$QUERY_DB_USER" = "$DB_USER" ] || [ "$QUERY_DB_USER" = "$ADMIN_DB_USER" ] || [ "$QUERY_DB_USER" = "root" ]; then
+if [ "$QUERY_DB_USER" = "${DB_USER:-}" ] || [ "$QUERY_DB_USER" = "$ADMIN_DB_USER" ] || [ "$QUERY_DB_USER" = "root" ]; then
   echo "QUERY_DB_USER must be a user of its own, not $QUERY_DB_USER." >&2
   exit 1
 fi
@@ -54,5 +53,5 @@ echo "Creating read-only query user $QUERY_DB_USER@$QUERY_DB_USER_HOST on $DB_NA
   cat "$SCRIPT_DIR/query_user.sql"
   echo "SET @statement = CONCAT('SHOW GRANTS FOR ', @query_account);"
   echo "PREPARE statement FROM @statement; EXECUTE statement; DEALLOCATE PREPARE statement;"
-} | mariadb --user="$ADMIN_DB_USER" --password="$ADMIN_DB_PASS"
+} | MYSQL_PWD="$ADMIN_DB_PASS" mariadb --host="${DB_HOST:-localhost}" --user="$ADMIN_DB_USER"
 echo "Done. Restart the backend so it connects as the new user."

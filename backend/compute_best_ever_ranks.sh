@@ -10,11 +10,7 @@ set -euo pipefail
 # Usage: ./compute_best_ever_ranks.sh [--if-missing] [database]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "$SCRIPT_DIR/.env" ]; then
-  set -a
-  . "$SCRIPT_DIR/.env"
-  set +a
-fi
+. "$SCRIPT_DIR/maintenance_db.sh"
 
 IF_MISSING=0
 if [ "${1:-}" = "--if-missing" ]; then
@@ -22,13 +18,11 @@ if [ "${1:-}" = "--if-missing" ]; then
   shift
 fi
 
-DB_USER="${DB_USER:-root}"
-DB_PASS="${DB_PASS:-}"
 DB_NAME="${1:-${DB_NAME:-wca}}"
 
 if [ "$IF_MISSING" = "1" ]; then
   # Absent errors, which counts as missing just like an empty table.
-  EXISTING="$(mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" \
+  EXISTING="$(maintenance_db "$DB_NAME" \
     -Nse "SELECT EXISTS (SELECT 1 FROM best_ever_ranks)" 2>/dev/null || echo 0)"
   if [ "${EXISTING:-0}" = "1" ]; then
     echo "Best ever ranks already present in $DB_NAME, skipping."

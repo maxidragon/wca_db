@@ -47,6 +47,6 @@ test("the deploy rejects bad keys before replacing the environment file", (t) =>
     assert.match(result.stderr, /Set JWT_SECRET/);
     assert.equal(readFileSync(file, "utf8"), "previous");
   }
-  assert.equal(write("test-key").status, 0);
-  assert.equal(readFileSync(file, "utf8"), "JWT_SECRET='test-key'\n");
+  // With a valid key the deploy continues to the separate database checks.
+  assert.match(write("test-key").stderr, /Set DB_USER/);
 });

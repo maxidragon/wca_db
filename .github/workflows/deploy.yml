@@ -172,8 +172,12 @@ jobs:
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           SERVICE_TOKEN: ${{ secrets.SERVICE_TOKEN }}
           DB_HOST: ${{ secrets.DB_HOST }}
-          DB_USER: ${{ secrets.DB_USER }}
-          DB_PASS: ${{ secrets.DB_PASS }}
+          # Keep the service's key names compatible with the previous release.
+          DB_USER: ${{ secrets.API_DB_USER }}
+          DB_PASS: ${{ secrets.API_DB_PASS }}
+          # Used for preflight only. Never written to the service's .env.
+          MAINTENANCE_DB_USER: ${{ secrets.MAINTENANCE_DB_USER }}
+          MAINTENANCE_DB_PASS: ${{ secrets.MAINTENANCE_DB_PASS }}
           DB_NAME: ${{ secrets.DB_NAME }}
           QUERY_DB_USER: ${{ secrets.QUERY_DB_USER }}
           QUERY_DB_PASS: ${{ secrets.QUERY_DB_PASS }}
@@ -209,25 +213,31 @@ jobs:
 
       # Backfill missing tables, including competition totals and records, before switching releases.
       - name: Ensure statistics and profile tables exist
-        run: |
-          set -a; . "$APP_DIR/.env"; set +a
-          ./compute_statistics_entries.sh --if-missing
+        env: &maintenance
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          MAINTENANCE_DB_USER: ${{ secrets.MAINTENANCE_DB_USER }}
+          MAINTENANCE_DB_PASS: ${{ secrets.MAINTENANCE_DB_PASS }}
+          STATISTICS_MEMORY_MB: ${{ secrets.STATISTICS_MEMORY_MB }}
+        run: ./compute_statistics_entries.sh --if-missing
         working-directory: ./backend
 
       # The nemeses read the rank tables by event and rank. An import builds those indexes;
       # this adds them to a database imported before they existed, in seconds, once.
       - name: Ensure rank indexes exist
+        env: *maintenance
         run: |
-          set -a; . "$APP_DIR/.env"; set +a
-          mariadb --user="${DB_USER:-root}" --password="${DB_PASS:-}" "${DB_NAME:-wca}" < rank_indexes.sql
+          . ./maintenance_db.sh
+          maintenance_db "${DB_NAME:-wca}" < rank_indexes.sql
         working-directory: ./backend
 
       # The qualification lists read results by event and result. An import builds those
       # indexes; this adds them to a database imported before they existed, once.
       - name: Ensure qualification indexes exist
+        env: *maintenance
         run: |
-          set -a; . "$APP_DIR/.env"; set +a
-          mariadb --user="${DB_USER:-root}" --password="${DB_PASS:-}" "${DB_NAME:-wca}" < qualification_indexes.sql
+          . ./maintenance_db.sh
+          maintenance_db "${DB_NAME:-wca}" < qualification_indexes.sql
         working-directory: ./backend
 
       # --link-dest hardlinks every file identical to the current release, so a release costs
@@ -313,31 +323,27 @@ jobs:
       # swap, because building them takes up to half an hour and the code does not depend on
       # them.
       - name: Ensure linkings exist
-        run: |
-          set -a; . "$APP_DIR/.env"; set +a
-          ./compute_linkings.sh --if-missing
+        env: *maintenance
+        run: ./compute_linkings.sh --if-missing
         working-directory: ./backend
 
       - name: Ensure best ever ranks exist
-        run: |
-          set -a; . "$APP_DIR/.env"; set +a
-          ./compute_best_ever_ranks.sh --if-missing
+        env: *maintenance
+        run: ./compute_best_ever_ranks.sh --if-missing
         working-directory: ./backend
 
       # Built again whenever the code behind it changed, not only when it is missing.
       - name: Ensure wrapped is up to date
-        run: |
-          set -a; . "$APP_DIR/.env"; set +a
-          ./compute_wrapped.sh --if-outdated
+        env: *maintenance
+        run: ./compute_wrapped.sh --if-outdated
         working-directory: ./backend
 
       # Stored default views are keyed on each statistic's query, so a release that changes
       # one leaves its stored answer unused; this computes the missing ones. Without such a
       # change it finds every key already stored and returns after a few queries.
       - name: Ensure default statistics are stored
-        run: |
-          set -a; . "$APP_DIR/.env"; set +a
-          ./compute_statistics_defaults.sh
+        env: *maintenance
+        run: ./compute_statistics_defaults.sh
         working-directory: ./backend
 
       # Five newest, and never the live release or the one the web server falls back to.

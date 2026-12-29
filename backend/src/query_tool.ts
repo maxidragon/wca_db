@@ -56,11 +56,11 @@ export type QueryPoolConfig =
  * Connection settings for the pool user-written SQL runs on. The first word of a query is no
  * security boundary, so that pool connects as its own user, which create_query_user.sh grants
  * SELECT on the app database and nothing else. Without that user the Query Tool stays off
- * rather than falling back to the app's own account, which may hold FILE or write rights.
+ * rather than falling back to the app's own account.
  */
 export function queryPoolConfig(env: NodeJS.ProcessEnv = process.env): QueryPoolConfig {
   const user = (env.QUERY_DB_USER || "").trim();
-  const appUser = env.DB_USER || "root";
+  const appUser = env.DB_USER?.trim();
   if (!user) return { ok: false, reason: "QUERY_DB_USER is not set" };
   if (user === appUser || user === "root") {
     return {

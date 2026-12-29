@@ -1,5 +1,6 @@
 import * as dotenv from "dotenv";
 dotenv.config();
+import { apiDatabase, checkApiGrants } from "./database_accounts";
 import express, { Request, Response } from "express";
 import cors from "cors";
 import morgan from "morgan";
@@ -55,11 +56,13 @@ const PORT = process.env.PORT || 3001;
 
 const app = express();
 
+if (process.env.MAINTENANCE_DB_USER || process.env.MAINTENANCE_DB_PASS ||
+    process.env.ADMIN_DB_USER || process.env.ADMIN_DB_PASS) {
+  throw new Error("Keep maintenance and admin credentials out of the API environment.");
+}
+
 const database = {
-  host: process.env.DB_HOST || "localhost",
-  user: process.env.DB_USER || "root",
-  password: process.env.DB_PASS || "",
-  database: process.env.DB_NAME || "wca",
+  ...apiDatabase(process.env),
   waitForConnections: true,
 };
 const pool = mysql.createPool({ ...database, ...poolLimits(10) });
@@ -679,6 +682,14 @@ app.post(
 
 app.get("/api/wrapped-usage", ensureAuthenticated, ensureUsageViewer, getUsage(usageStore));
 
-app.listen(PORT, () => {
-  console.log(`Backend listening on port ${PORT}`);
+async function start() {
+  if (process.env.NODE_ENV !== "development") await checkApiGrants(pool, database.database);
+  app.listen(PORT, () => {
+    console.log(`Backend listening on port ${PORT}`);
+  });
+}
+
+start().catch((error) => {
+  console.error("API database check failed:", error.code || error.message);
+  process.exit(1);
 });

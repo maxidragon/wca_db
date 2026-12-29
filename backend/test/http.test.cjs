@@ -34,6 +34,8 @@ before(async () => {
       PORT: String(port),
       JWT_SECRET: SECRET,
       DB_HOST: "db.invalid",
+      DB_USER: "api_reader",
+      DB_PASS: "fixture-password",
       QUERY_DB_USER: "test_reader",
     },
   });

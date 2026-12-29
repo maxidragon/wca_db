@@ -10,11 +10,7 @@ set -euo pipefail
 # Usage: ./compute_statistics_defaults.sh [database]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "$SCRIPT_DIR/.env" ]; then
-  set -a
-  . "$SCRIPT_DIR/.env"
-  set +a
-fi
+. "$SCRIPT_DIR/maintenance_db.sh"
 
 DB_NAME="${1:-${DB_NAME:-wca}}"
 
