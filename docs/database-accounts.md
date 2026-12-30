@@ -61,7 +61,7 @@ downloads and both rankings. Each run removes only its own temporary directory.
   deferral pass. The awk process has a 1 GiB memory and index file ceiling.
   TSV checks run during extraction. There is no second pass
   over the SQL archive. The loader also builds the indexes and derived data.
-- Accept simple InnoDB base tables, check essential datasets and reject
+- Accept simple InnoDB and MyISAM base tables, check essential datasets and reject
   cross-schema references before the publisher runs one atomic `RENAME TABLE`.
   The publisher never runs SQL from the archives. These checks do not prove
   the authenticity or completeness of the export. A staging job still shares
