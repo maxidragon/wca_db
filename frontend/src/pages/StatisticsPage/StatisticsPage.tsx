@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { backendRequest } from "../../utils/request";
 import { formatDate, formatResult } from "../../utils/results";
+import { StatisticPicker } from "./StatisticPicker";
+import { EventsFilter } from "./EventsFilter";
 
 type Filter =
   | "region"
@@ -168,9 +170,13 @@ export default function StatisticsPage() {
     e.preventDefault();
     const next = new URLSearchParams(draft);
     next.delete("page");
-    setHasSubmitted(true);
-    if (next.toString() === queryString) setRetry((value) => value + 1);
-    else setSearchParams(next);
+    // Commit the first submission with the router transition. Otherwise the
+    // effect can query the old URL before the new filters reach the router.
+    startTransition(() => {
+      setHasSubmitted(true);
+      if (next.toString() === queryString) setRetry((value) => value + 1);
+      else setSearchParams(next);
+    });
   };
   const changeStatistic = (id: string) => {
     const nextDefinition = options!.statistics.find((s) => s.id === id)!;
@@ -254,29 +260,12 @@ export default function StatisticsPage() {
           onSubmit={submit}
           className="mb-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm"
         >
-          <label className="block text-sm font-medium text-gray-700">
-            Statistic
-            <select
-              className={`${inputClass} mt-1`}
-              aria-label="Statistic"
-              value={draft.get("statistic") || "most-competitions"}
-              onChange={(e) => changeStatistic(e.target.value)}
-            >
-              {!definition && (
-                <option
-                  aria-label="Statistic"
-                  value={draft.get("statistic") || ""}
-                >
-                  Unknown statistic
-                </option>
-              )}
-              {options.statistics.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <StatisticPicker
+            key={queryString}
+            statistics={options.statistics}
+            selected={definition}
+            onChange={changeStatistic}
+          />
           <p className="mt-2 text-sm text-gray-500">
             {definition?.description}
           </p>
@@ -435,58 +424,14 @@ export default function StatisticsPage() {
             )}
           </div>
           {has("events") && (
-            <fieldset className="mt-4">
-              <legend className="text-sm font-medium text-gray-700">
-                Events{" "}
-                <span className="font-normal text-gray-500">
-                  (none selected = all events)
-                </span>
-              </legend>
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
-                {options.events
-                  .filter(
-                    (event) =>
-                      !has("type") || type !== "average" || event.has_average,
-                  )
-                  .map((event) => (
-                    <label
-                      key={event.id}
-                      className="flex items-center gap-2 text-sm text-gray-600"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedEvents.includes(event.id)}
-                        onChange={(e) =>
-                          change(
-                            "events",
-                            (e.target.checked
-                              ? [...selectedEvents, event.id]
-                              : selectedEvents.filter((id) => id !== event.id)
-                            ).join(","),
-                          )
-                        }
-                      />
-                      {event.name}
-                    </label>
-                  ))}
-              </div>
-              <div className="mt-3 flex gap-4 text-sm">
-                <button
-                  type="button"
-                  onClick={() => change("events", "")}
-                  className="text-blue-600 hover:underline cursor-pointer"
-                >
-                  All events
-                </button>
-                <button
-                  type="button"
-                  onClick={() => change("events", "222,333,444,555")}
-                  className="text-blue-600 hover:underline cursor-pointer"
-                >
-                  2×2 to 5×5
-                </button>
-              </div>
-            </fieldset>
+            <EventsFilter
+              events={options.events.filter(
+                (event) =>
+                  !has("type") || type !== "average" || event.has_average,
+              )}
+              selected={selectedEvents}
+              onChange={(value) => change("events", value)}
+            />
           )}
           <div className="mt-5 flex gap-3">
             <button
