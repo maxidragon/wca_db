@@ -41,8 +41,9 @@ cd backend
 npm ci
 cp .env.example .env        # API credentials and a WCA OAuth application
 npm run build
+# Set up the publisher and staging credentials as in docs/database-accounts.md.
+./update_database.sh
 # For a disposable local MariaDB with passwordless root:
-MAINTENANCE_DB_USER=root ./update_database.sh
 ADMIN_DB_USER=root ./create_query_user.sh
 npm run dev
 

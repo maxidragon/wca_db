@@ -57,6 +57,7 @@ const PORT = process.env.PORT || 3001;
 const app = express();
 
 if (process.env.MAINTENANCE_DB_USER || process.env.MAINTENANCE_DB_PASS ||
+    process.env.IMPORT_DB_USER || process.env.IMPORT_DB_PASS ||
     process.env.ADMIN_DB_USER || process.env.ADMIN_DB_PASS) {
   throw new Error("Keep maintenance and admin credentials out of the API environment.");
 }

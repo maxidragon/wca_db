@@ -195,11 +195,13 @@ jobs:
       - name: Write import.env
         run: |
           .github/scripts/write_env.sh "$APP_DIR/import.env" \
-            MAINTENANCE_DB_USER MAINTENANCE_DB_PASS \
+            MAINTENANCE_DB_USER MAINTENANCE_DB_PASS IMPORT_DB_USER IMPORT_DB_PASS \
             -- DB_HOST DB_NAME STATISTICS_MEMORY_MB IMPORT_HEALTHCHECK_URL
         env:
           MAINTENANCE_DB_USER: ${{ secrets.MAINTENANCE_DB_USER }}
           MAINTENANCE_DB_PASS: ${{ secrets.MAINTENANCE_DB_PASS }}
+          IMPORT_DB_USER: ${{ secrets.IMPORT_DB_USER }}
+          IMPORT_DB_PASS: ${{ secrets.IMPORT_DB_PASS }}
           DB_HOST: ${{ secrets.DB_HOST }}
           DB_NAME: ${{ secrets.DB_NAME }}
           STATISTICS_MEMORY_MB: ${{ secrets.STATISTICS_MEMORY_MB }}

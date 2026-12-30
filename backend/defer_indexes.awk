@@ -8,7 +8,16 @@
 # Usage: awk -v ALTER_FILE=indexes.sql -f defer_indexes.awk < dump.sql | mariadb db
 #        mariadb db < indexes.sql   # after the data is loaded
 
+# Some clients reject the leading sandbox directive in binary mode.
+NR == 1 && /^\/\*[M]?!999999\\- enable the sandbox mode \*\/[[:space:]]*$/ { next }
+
+# Bound the expanded stream without a second decompress pass or a dump on disk.
+{ bytes += length($0) + 1; if (bytes > 34359738368) exit 1 }
+END { if (in_table || !seen_table) exit 1 }
+
 /^CREATE TABLE `/ && !in_table {
+  seen_table = 1
+  if ($0 !~ /\([[:space:]]*$/) { print; next }
   match($0, /`[^`]+`/)
   table = substr($0, RSTART + 1, RLENGTH - 2)
   in_table = 1
