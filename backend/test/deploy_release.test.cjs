@@ -20,7 +20,7 @@ function release(t) {
   writeFileSync(join(root, "backend/node_modules/example/package.json"), "{}");
   for (const file of [
     "index", "competition_pairs_worker", "wrapped_usage_worker", "compute_best_ever_ranks",
-    "compute_statistics_defaults", "compute_wrapped", "import_wrapped_usage",
+    "compute_statistics_defaults", "compute_wrapped", "import_validation", "import_wrapped_usage",
   ]) {
     writeFileSync(join(root, "backend/dist", file + ".js"), "throw Error('must never execute')");
   }
