@@ -1,16 +1,17 @@
 # Database accounts
 
-Use different MariaDB users and passwords for each job. Give the service and the
-deploy runner different OS users. Keep job secrets, the runner workspace, the
-scheduler configuration and write access to release code outside the API user's
-permissions. A shared OS account can read other processes' environments.
+Use different MariaDB users and passwords for each job. This keeps an injected
+query in the API from writing anything. It does not contain code running as the
+API's OS user when the runner or the import share that user: they can read each
+other's files and environments. Use separate OS users for that, or at least hide
+`import.env` and the runner's directory from the service in its unit.
 
 | Consumer | Credentials | Scope |
 | --- | --- | --- |
 | API and Wrapped | `DB_USER`, `DB_PASS` in the service environment | Direct `SELECT` on exactly `DB_NAME` |
 | [Query Tool](query-tool.md#the-read-only-user) | `QUERY_DB_USER`, `QUERY_DB_PASS` | Separate read-only account with its own time limit |
 | Deploy and rebuilds | `MAINTENANCE_DB_USER`, `MAINTENANCE_DB_PASS` in the job | Build, replace and index derived tables in the live schema |
-| Nightly import | Same setting names in the scheduler, preferably its own account | Also create, populate, swap and drop the two staging schemas |
+| Nightly import | The same pair, in `$APP_DIR/import.env` | Also create, populate, swap and drop the two staging schemas |
 | One-time Query Tool setup | `ADMIN_DB_USER`, optional `ADMIN_DB_PASS` for `create_query_user.sh` | Create the user and grant privileges |
 
 ## Local setup
@@ -44,15 +45,13 @@ For example, with the job settings already exported, run
    `API_DB_PASS`, `MAINTENANCE_DB_USER`, and `MAINTENANCE_DB_PASS`. The workflow
    maps the first pair to the service's existing `DB_USER` and `DB_PASS` names.
    Before replacing the service file it checks both logins and the API grants.
-   Only maintenance steps and that check receive the second pair. The workflow
-   never writes maintenance credentials to the service file.
-4. Stage a private job environment outside the release and the API user's reach.
-   Include the import credentials and any host, schema, memory, temporary-directory
-   and health-check settings used by the scheduler. Pause the scheduled job for the
-   cutover and let any running import finish. Stop sourcing the service's `.env`
-   in the scheduler. Point the job at the new release and its private environment.
+   The workflow never writes maintenance credentials to the service file.
+4. The deploy writes `$APP_DIR/import.env`, mode 600, with the maintenance pair and the
+   host, schema, memory and health-check settings. Point the import's scheduler at it
+   instead of the service's `.env`, whose account can only read. Do this after the first
+   deploy and before the next scheduled import.
 5. After deploy, confirm the metadata health check and derived-table jobs succeeded.
-   Resume the scheduled import on the new scripts. Verify the next import and
+   Run or wait for the next import, verify it and
    remove obsolete shared credentials from secrets, files and MariaDB once unused.
 
 ## Rollback
@@ -60,6 +59,5 @@ For example, with the job settings already exported, run
 A failed database preflight leaves the previous service environment and release
 in place. Once preflight passes, the previous API can also read the new service
 file after a code rollback. Keep its database access read-only. If the code rolls
-back, pause the import and use the newer maintenance scripts with their job
-environment until the fix ships. Older scripts still expect the shared credentials.
+back, pause the import until the fix ships. Older scripts still expect the shared credentials.
 Avoid redeploying an older workflow that writes those credentials to the service file.

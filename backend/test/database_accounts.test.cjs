@@ -68,7 +68,7 @@ function writeEnvironment(file, settings) {
 
 test("rebuild scripts use only job settings and never expose the password in arguments", (t) => {
   const dir = tempDirectory(t);
-  for (const file of ["compute_linkings.sh", "maintenance_db.sh"]) {
+  for (const file of ["compute_linkings.sh", "compute_statistics_entries.sh", "maintenance_db.sh"]) {
     copyFileSync(path.resolve(__dirname, "..", file), path.join(dir, file));
   }
   writeFileSync(path.join(dir, ".env"), "exit 34\n");
@@ -76,11 +76,15 @@ test("rebuild scripts use only job settings and never expose the password in arg
 [[ "$MYSQL_PWD" = "builder-only" && "$*" = "--host=fixture.invalid --user=builder staging "* ]] || exit 35
 echo 1
 `, { mode: 0o700 });
-  const run = (settings) => spawnSync("./compute_linkings.sh", ["--if-missing", "staging"], {
+  const run = (settings, script = "./compute_linkings.sh") => spawnSync(script, ["--if-missing", "staging"], {
     cwd: dir, env: { ...settings, PATH: dir + ":" + process.env.PATH }, encoding: "utf8",
   });
   assert.match(run(env).stdout, /already present in staging/);
   assert.match(run({ DB_USER: "root" }).stderr, /MAINTENANCE_DB_USER/);
+  // The stub reports a narrow index, so this also covers the statements that widen it.
+  const entries = run(env, "./compute_statistics_entries.sh");
+  assert.equal(entries.status, 0, entries.stderr);
+  assert.match(entries.stdout, /Widening the by_person index/);
 });
 
 const socket = process.env.TEST_DB_SOCKET;

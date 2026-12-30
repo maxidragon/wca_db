@@ -13,7 +13,8 @@
 #   previous -> the release before it, so a tab opened before a deploy can still load
 #               lazy chunks the new release no longer has
 #   .previous              the same path as text, for the rollback
-#   .env, backup.env       written from the environment's secrets on each deploy
+#   .env, import.env, backup.env
+#                          written from the environment's secrets on each deploy
 #   wrapped_usage.sqlite   the opens of Wrapped, written by the service
 #
 # `current` is a symlink swapped in one operation, so neither the web server nor the service
@@ -21,7 +22,8 @@
 #
 # The service manager has to run the API from $APP_DIR/current/backend with $APP_DIR/.env
 # as its environment, and the deploy user may restart it with sudo. The nightly import
-# (backend/update_database.sh) is scheduled outside this repository.
+# (backend/update_database.sh) is scheduled outside this repository, with $APP_DIR/import.env
+# as its environment.
 
 name: Deploy
 
@@ -184,10 +186,24 @@ jobs:
           WCA_CLIENT_ID: ${{ secrets.WCA_CLIENT_ID }}
           WCA_CLIENT_SECRET: ${{ secrets.WCA_CLIENT_SECRET }}
           STATISTICS_MEMORY_MB: ${{ secrets.STATISTICS_MEMORY_MB }}
-          IMPORT_HEALTHCHECK_URL: ${{ secrets.IMPORT_HEALTHCHECK_URL }}
           # Beside the releases, so it outlives them.
           WRAPPED_USAGE_DB: ${{ secrets.APP_DIR }}/wrapped_usage.sqlite
           WRAPPED_USAGE_WCA_ID: ${{ secrets.WRAPPED_USAGE_WCA_ID }}
+
+      # Read by the nightly import, not by the backend. The import must not source .env, whose
+      # account can only read. Written after the step above has tried the maintenance login.
+      - name: Write import.env
+        run: |
+          .github/scripts/write_env.sh "$APP_DIR/import.env" \
+            MAINTENANCE_DB_USER MAINTENANCE_DB_PASS \
+            -- DB_HOST DB_NAME STATISTICS_MEMORY_MB IMPORT_HEALTHCHECK_URL
+        env:
+          MAINTENANCE_DB_USER: ${{ secrets.MAINTENANCE_DB_USER }}
+          MAINTENANCE_DB_PASS: ${{ secrets.MAINTENANCE_DB_PASS }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          STATISTICS_MEMORY_MB: ${{ secrets.STATISTICS_MEMORY_MB }}
+          IMPORT_HEALTHCHECK_URL: ${{ secrets.IMPORT_HEALTHCHECK_URL }}
 
       # Read by a nightly backup of WRAPPED_USAGE_DB that is scheduled outside this repository,
       # not by the backend. Removed when its secrets are, so that no backup goes on with
