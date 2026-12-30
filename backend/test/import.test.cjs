@@ -35,13 +35,14 @@ test("only typed dates and version numbers reach the metadata insert", () => {
   assert.throws(() => ranksMetadata("bad JSON"));
 });
 
-test("the publisher accepts only simple InnoDB table names", () => {
+test("the publisher accepts only simple InnoDB and MyISAM tables", () => {
   const pairs = (name, type = "BASE TABLE", engine = "InnoDB") =>
     renamePairs([Buffer.from(name).toString("hex"), type, engine].join("\t"), "fixture_new", "fixture");
   assert.equal(pairs("people"), "`fixture_new`.`people` TO `fixture`.`people`");
   for (const name of ["bad\nname", "bad`name", "bad.name"]) assert.throws(() => pairs(name));
   assert.throws(() => pairs("people", "VIEW"));
-  assert.throws(() => pairs("people", "BASE TABLE", "MyISAM"));
+  assert.equal(pairs("people", "BASE TABLE", "MyISAM"), pairs("people"));
+  assert.throws(() => pairs("people", "BASE TABLE", "FEDERATED"));
 });
 
 const socket = process.env.TEST_DB_SOCKET;
@@ -116,10 +117,11 @@ esac
     "INSERT INTO results VALUES ('333', 10, 12, 1, 1);",
     "CREATE TABLE ranks_single (best INT, person_id VARCHAR(10), event_id VARCHAR(12), world_rank INT, continent_rank INT, country_rank INT) ENGINE=InnoDB;",
     "CREATE TABLE ranks_average LIKE ranks_single;",
+    "CREATE TABLE legacy (id INT) ENGINE=MyISAM;",
     ...["persons", "competitions", "result_attempts", "events", "countries", "continents", "users", "rounds",
         "competition_events", "registrations", "linkings", "best_ever_ranks", "wrapped"].map((name) => "CREATE TABLE " + name + " ENGINE=InnoDB AS SELECT * FROM results;"),
   ].join("\n");
-  const ranks = "best\tperson_id\tevent_id\tworld_rank\tcontinent_rank\tcountry_rank\n15\t2001TEST01\t333\t1\t1\t1\n";
+  const ranks = "best\tperson_id\tevent_id\tworld_rank\tcontinent_rank\tcountry_rank\n15\t2001TEST01\t333\t1\t0\t0\n";
   const zip = (file, contents) => {
     rmSync(path.join(dir, file), { force: true });
     for (const [name, value] of Object.entries(contents)) write(name, value);
@@ -160,6 +162,8 @@ esac
   await blocked(run());
   results(ranks.replace("2001TEST01", "bad field"));
   await blocked(run());
+  results(ranks.replace("\t1\t0\t0", "\t0\t1\t1"));
+  await blocked(run());
   results(ranks.replace("333", "a".repeat(33)));
   await blocked(run());
   results(ranks.replace("333", "333bf").replaceAll("\n", "\r\n"));
@@ -171,7 +175,7 @@ esac
   await blocked(incomplete);
   zip("developer.zip", { "dump.sql": dump + "\nCREATE TABLE `bad-name` (id INT) ENGINE=InnoDB;\n" });
   const invalid = run();
-  assert.match(invalid.stderr, /InnoDB table names/);
+  assert.match(invalid.stderr, /InnoDB or MyISAM tables/);
   await blocked(invalid);
   zip("developer.zip", { "dump.sql": dump });
   const valid = run();

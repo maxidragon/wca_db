@@ -46,8 +46,9 @@ export function renamePairs(rows: string, from: string, to: string) {
     if (!row) continue;
     const [hex, type, engine] = row.split("\t");
     const table = Buffer.from(hex, "hex").toString("utf8");
-    if (type !== "BASE TABLE" || engine !== "InnoDB" || !/^[a-zA-Z0-9_]{1,64}$/.test(table))
-      throw new Error("Expected simple InnoDB table names only");
+    // A few tables of the export are MyISAM. Other engines can read files or remote servers.
+    if (type !== "BASE TABLE" || !["InnoDB", "MyISAM"].includes(engine) || !/^[a-zA-Z0-9_]{1,64}$/.test(table))
+      throw new Error("Expected simple InnoDB or MyISAM tables only");
     names.add(table);
   }
   return [...names].map(table => `\`${from}\`.\`${table}\` TO \`${to}\`.\`${table}\``).join(",");
