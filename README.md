@@ -6,7 +6,7 @@ Tools for querying and exploring the WCA developer database export: a SQL consol
 
 **Query Tool** (`/`): run read-only SQL against the whole export. `SELECT`, `WITH` and `DESCRIBE` are allowed. Table and column names are autocompleted from the schema. Results are paginated, an explicit `LIMIT` can be at most 100, and a query that runs longer than the time limit is cancelled. Queries can use `:parameters`, be saved in the browser, and be shared as a link. [Details](docs/query-tool.md)
 
-**Statistics** (`/statistics`): 20 rankings across the whole export, including sum of ranks, medal collections, top 100 results, best podiums, records, oldest standing records, most competitions individually and together, personal solves, uncrowned kings, record missers and all-events achievers. Each can be filtered by region, gender, year and events. Filters are stored in the URL, so a view can be shared. [Details](docs/statistics.md)
+**Statistics** (`/statistics`): 21 rankings across the whole export, including sum of ranks, medal collections, top 100 results, best podiums, records, oldest standing records, most competitions individually and together, personal solves, average solves per competition, uncrowned kings, record missers and all-events achievers. Each can be filtered by region, gender, year and events. Filters are stored in the URL, so a view can be shared. [Details](docs/statistics.md)
 
 ### Competitors
 

@@ -108,6 +108,13 @@ export const STATISTICS = [
     filters: ["region", "gender", "year", "events"],
   },
   {
+    id: "average-solves-per-competition",
+    name: "Average solves per competition",
+    description:
+      "Successful individual attempts per competition, for competitors with at least 20 competitions in the selection. A competition counts once an attempt was started there: a DNF is enough, a DNS is not.",
+    filters: ["region", "gender", "year", "events"],
+  },
+  {
     id: "most-solves-competition",
     name: "Most solves in one competition",
     description:
