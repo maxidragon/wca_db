@@ -245,6 +245,8 @@ export function parseStatisticsFilters(
   };
 }
 
+// An average over a handful of competitions says little, so it takes this many to be ranked.
+const MIN_AVERAGE_COMPETITIONS = 20;
 const personColumn: Column = {
   key: "person_name",
   label: "Person",
@@ -310,6 +312,7 @@ export function buildStatisticsQuery(
     "most-persons",
     "most-solves",
     "most-solves-person-competition",
+    "average-solves-per-competition",
     "most-solves-competition",
   ].includes(f.statistic);
   const source = fromEntries ? "statistics_entries e" : "results r";
@@ -531,20 +534,20 @@ export function buildStatisticsQuery(
       const competition = f.statistic === "most-solves-competition";
       const personalCompetition =
         f.statistic === "most-solves-person-competition";
-      // Sum per competition first, even when the standings are per competitor: entries are
-      // stored competition-first, so this comes out of an ordered scan and only the far
-      // smaller result of it is regrouped.
+      // Each grouping follows an index of the entries: the primary key is competition-first,
+      // and `by_person` is competitor-first and covers the counts, so a competitor's total
+      // comes out of one ordered scan without summing each competition on the way.
       const key = competition
         ? "e.competition_id"
-        : "e.competition_id, e.person_id";
+        : personalCompetition
+          ? "e.competition_id, e.person_id"
+          : "e.person_id";
       let counts = `SELECT ${key}, SUM(e.solves) AS solves, SUM(e.attempts) AS attempts FROM ${source} ${rowJoins()} WHERE ${rowConditions()} GROUP BY ${key}`;
       if (personalCompetition) {
         // Pick each competitor's best competition before attaching names: which competition
         // wins does not depend on who the competitor is, and the ranking sorts every
         // person-and-competition pair in the export.
         counts = `SELECT * FROM (SELECT counts.*, ROW_NUMBER() OVER (PARTITION BY person_id ORDER BY solves DESC, attempts ASC, competition_id) AS personal_rank FROM (${counts}) counts) best WHERE personal_rank=1`;
-      } else if (!competition) {
-        counts = `SELECT person_id, SUM(solves) AS solves, SUM(attempts) AS attempts FROM (${counts}) counts GROUP BY person_id`;
       }
       sql = competition
         ? withCompetitionNames(counts)
@@ -558,6 +561,21 @@ export function buildStatisticsQuery(
         ...(personalCompetition ? [competitionColumn] : []),
       ];
       order = "solves DESC, attempts ASC";
+      break;
+    }
+    case "average-solves-per-competition": {
+      // One ordered scan of `by_person`, like the personal solves above.
+      const averages = `SELECT e.person_id, SUM(e.solves) AS solves, COUNT(DISTINCT e.competition_id) AS competitions FROM ${source} ${rowJoins()} WHERE ${rowConditions({ extras: ["e.attempts>0"] })} GROUP BY e.person_id HAVING competitions>=${MIN_AVERAGE_COMPETITIONS}`;
+      sql = `SELECT a.*, ROUND(a.solves/a.competitions, 2) AS average FROM (${withPersonNames(averages)}) a`;
+      columns = [
+        personColumn,
+        countryColumn,
+        { key: "average", label: "Average" },
+        { key: "solves", label: "Solves" },
+        { key: "competitions", label: "Competitions" },
+      ];
+      // By the exact average, so only equal averages tie and not those that round alike.
+      order = "solves*1e0/competitions DESC";
       break;
     }
     case "medal-collection": {

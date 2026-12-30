@@ -45,8 +45,9 @@ GROUP BY r.competition_id, r.person_id, r.event_id, r.country_id;
 
 -- Added after the rows, which is faster than maintaining it during the insert. The primary
 -- key already orders competition-first; this is the same table read competitor-first, and
--- it covers the attendance count outright.
-ALTER TABLE statistics_entries_new ADD INDEX by_person (person_id, competition_id);
+-- it covers the attendance count and each competitor's solve totals outright.
+-- compute_statistics_entries.sh adds the last two columns to a table built without them.
+ALTER TABLE statistics_entries_new ADD INDEX by_person (person_id, competition_id, solves, attempts);
 
 CREATE TABLE IF NOT EXISTS statistics_entries LIKE statistics_entries_new;
 RENAME TABLE statistics_entries TO statistics_entries_old,

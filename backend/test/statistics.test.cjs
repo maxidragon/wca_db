@@ -741,6 +741,58 @@ integration(
   },
 );
 integration(
+  "average solves divide by the competitions with a started attempt, from 20 of them up",
+  async () => {
+    const people = ["2020AVGA01", "2020AVGB01", "2020AVGC01", "2020AVGD01"];
+    const [exact, longer, close, short] = people;
+    const entries = [];
+    const add = (person, competition, event, solves, attempts, country = "Poland") =>
+      entries.push([`Average${competition}`, person, event, country, solves, attempts]);
+    for (let i = 1; i <= 21; i++) {
+      // 100 solves in 20 competitions over two events, and a 21st with nothing but DNS.
+      if (i <= 20) {
+        add(exact, i, "333", 3, 5);
+        add(exact, i, "222", 2, 5);
+      } else add(exact, i, "333", 0, 0);
+      // The same average over 21, one of them under two nationalities.
+      add(longer, i, "333", i === 1 ? 3 : 5, 5);
+      if (i === 1) add(longer, i, "222", 2, 5, "China");
+      // A competition of DNFs still counts: 99 solves in 20.
+      if (i <= 20) add(close, i, "333", i === 1 ? 0 : i <= 5 ? 6 : 5, 6);
+      // 19 competitions and a DNS are not enough.
+      if (i <= 20) add(short, i, "333", i === 20 ? 0 : 5, i === 20 ? 0 : 5);
+    }
+    await pool.query("INSERT INTO persons VALUES ?", [
+      people.map((id) => [id, 1, id, "Poland", "m"]),
+    ]);
+    await pool.query("INSERT INTO statistics_entries VALUES ?", [entries]);
+    try {
+      const statistic = "average-solves-per-competition";
+      const rows = async (filters) =>
+        (await run({ statistic, ...filters })).rows.map((r) => [
+          r.rank, r.person_id, r.average, Number(r.solves), r.competitions,
+        ]);
+      const all = [
+        [1, exact, "5.00", 100, 20],
+        [1, longer, "5.00", 105, 21],
+        [3, close, "4.95", 99, 20],
+      ];
+      assert.deepEqual(await rows({}), all);
+      assert.deepEqual(await rows({ region: "Poland", gender: "m" }), all);
+      assert.deepEqual(await rows({ region: "China" }), []);
+      assert.deepEqual(await rows({ events: "222" }), [[1, exact, "2.00", 40, 20]]);
+    } finally {
+      await pool.query("DELETE FROM statistics_entries WHERE person_id IN (?)", [people]);
+      await pool.query("DELETE FROM persons WHERE wca_id IN (?)", [people]);
+    }
+    // Without the counts in the index, every entry is a lookup of its own.
+    const [index] = await pool.query(
+      "SELECT column_name AS name FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='statistics_entries' AND index_name='by_person' ORDER BY seq_in_index",
+    );
+    assert.deepEqual(index.map((c) => c.name), ["person_id", "competition_id", "solves", "attempts"]);
+  },
+);
+integration(
   "medals use successful finals and actual placements; ties survive page boundaries",
   async () => {
     const r = await run({
