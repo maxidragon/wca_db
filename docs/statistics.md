@@ -20,6 +20,10 @@ The **Statistics** navigation tab (`/statistics`) provides 21 views for explorin
 
 ## Using the page
 
+Open **Statistic** to browse the categories or search by name, category or example question. Use the arrow keys and Enter to choose a match. Escape or leaving the field keeps the previous choice. Switching statistics retains only filters supported by the new statistic.
+
+For statistics that accept multiple events, screens narrower than 40rem (normally 640px) show an **Events** button. Search by name or event ID, tick as many events as you want and close with **Done**. The selections take effect in the form immediately. Wider screens show the same checkboxes inline. Resizing keeps your choices. **All events** clears the selection. Statistics that require a single event always show **Event**.
+
 Selecting one event provides the per-event medal and placement variants; selecting a year provides yearly personal-solve standings. The **2×2 to 5×5** preset provides the corresponding rank-sum variants. Selected filters and pagination are stored in the URL. Opening the page, including a filtered URL, restores the filters without querying statistics. Click **Show statistics** to load results. After submission, pagination and browser history load the selected results; **Reset filters** clears results and returns to the idle state.
 
 ## How results are counted
@@ -88,3 +92,7 @@ Top 100 results and top 100 appearances first read a cutoff, the hundredth best 
 Every statistic runs with `optimizer_switch='split_materialized=off'`. With split materialization on, MariaDB may compute a grouped derived table once per joined row, restricted to that row's key (`LATERAL DERIVED` in `EXPLAIN`), instead of once for the whole export. MariaDB 10.5, which production runs, chooses this plan for “most competitions”: it runs an aggregation per competitor and does not finish within five minutes, while the grouping on its own takes about eight seconds. Newer versions do not choose it for these queries, but no statistic benefits from it.
 
 Queries join `persons`, `countries` and `competitions` only where a filter or an output value reads them, and attach names after grouping rather than carrying them through it, so an unfiltered statistic aggregates rows from one table alone. Server memory is the remaining limit: the export is around 15 GB against MariaDB’s default 128 MB `innodb_buffer_pool_size`, so every statistic reads from disk. Raising the buffer pool to a few GB is the largest single improvement available and needs no change here.
+
+## Testing the filters
+
+Run `npm test` in `frontend/` for the category and event search tests. With Playwright and its Chromium installed, run `npm run build` and then `node --experimental-strip-types --test test/statistics.browser.mjs` there. The browser test serves the build on loopback with fixture responses and changes width while the event picker is open.
