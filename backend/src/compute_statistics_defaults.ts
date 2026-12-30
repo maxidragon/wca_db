@@ -1,5 +1,4 @@
-import * as dotenv from "dotenv";
-dotenv.config();
+import { maintenanceDatabase } from "./database_accounts";
 import mysql, { Pool, RowDataPacket } from "mysql2/promise";
 import { STATISTICS } from "./statistics_catalog";
 import {
@@ -84,9 +83,7 @@ async function main(): Promise<void> {
   // visitor would otherwise wait for.
   process.env.QUERY_TIMEOUT_SECONDS = "300";
   const pool = mysql.createPool({
-    host: process.env.DB_HOST || "localhost",
-    user: process.env.DB_USER || "root",
-    password: process.env.DB_PASS || "",
+    ...maintenanceDatabase(process.env),
     database: process.argv[2] || process.env.DB_NAME || "wca",
     connectionLimit: 1,
   });

@@ -2,14 +2,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "$SCRIPT_DIR/./.env" ]; then
-  set -a
-  . "$SCRIPT_DIR/./.env"
-  set +a
-fi
+. "$SCRIPT_DIR/maintenance_db.sh"
 
-DB_USER="${DB_USER:-root}"
-DB_PASS="${DB_PASS:-}"
 DB_NAME="${DB_NAME:-wca}"
 NEW_DB_NAME="${DB_NAME}_new"
 OLD_DB_NAME="${DB_NAME}_old"
@@ -48,7 +42,7 @@ mkdir -p "$TMP_DIR"
 # Earlier versions of this script expanded the dump to disk and left it there, ~10 GB.
 rm -f "$TMP_DIR"/*.sql
 
-db() { mariadb --user="$DB_USER" --password="$DB_PASS" "$@"; }
+db() { maintenance_db "$@"; }
 step() { echo "[$(date -u '+%H:%M:%S')] $*"; }
 
 step "Downloading developer and results exports"

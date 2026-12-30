@@ -39,7 +39,7 @@ A query must start with `SELECT`, `WITH` (followed somewhere by `SELECT`), `DESC
 
 ## The read-only user
 
-Create the user once per server with `backend/create_query_user.sh`, which reads `.env`, connects as `DB_USER` (or `ADMIN_DB_USER` / `ADMIN_DB_PASS`), and runs `backend/query_user.sql`. Re-running it updates the password and strips any privilege granted to the user by hand. `QUERY_DB_USER_HOST` sets the host part of the account when the database server does not see the backend as `localhost`. Deploys do not run it, because creating users takes an account that can grant.
+Create the user once per server with `backend/create_query_user.sh`, which reads `.env`, connects with `ADMIN_DB_USER` and optional `ADMIN_DB_PASS` supplied to that command alone (see [database accounts](database-accounts.md)), and runs `backend/query_user.sql`. Re-running it updates the password and strips any privilege granted to the user by hand. `QUERY_DB_USER_HOST` sets the host part of the account when the database server does not see the backend as `localhost`. Deploys do not run it, because creating users takes an account that can grant.
 
 The tool fails closed: until `QUERY_DB_USER` is set, or if it names `DB_USER` or `root`, both endpoints return 503 and the backend logs why at startup. It never falls back to the app's own connection.
 

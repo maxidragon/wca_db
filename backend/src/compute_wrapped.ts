@@ -1,5 +1,4 @@
-import * as dotenv from "dotenv";
-dotenv.config();
+import { maintenanceDatabase } from "./database_accounts";
 import mysql, { Connection } from "mysql2";
 import { targetDatabase } from "./compute_best_ever_ranks";
 import {
@@ -152,9 +151,7 @@ async function writeYear(
 
 async function main(): Promise<void> {
   const connection = mysql.createConnection({
-    host: process.env.DB_HOST || "localhost",
-    user: process.env.DB_USER || "root",
-    password: process.env.DB_PASS || "",
+    ...maintenanceDatabase(process.env),
     database: targetDatabase(process.argv, process.env),
     dateStrings: true,
   });

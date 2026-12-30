@@ -39,15 +39,21 @@ The frontend (`frontend/`) is React with Vite; the backend (`backend/`) is Expre
 ```sh
 cd backend
 npm ci
-cp .env.example .env        # database credentials and a WCA OAuth application
-./update_database.sh        # downloads and imports the WCA exports; takes a while
-./create_query_user.sh      # the read-only user the Query Tool runs SQL as
+cp .env.example .env        # API credentials and a WCA OAuth application
+npm run build
+# For a disposable local MariaDB with passwordless root:
+MAINTENANCE_DB_USER=root ./update_database.sh
+ADMIN_DB_USER=root ./create_query_user.sh
 npm run dev
 
 cd ../frontend
 npm ci
 npm run dev
 ```
+
+The API and Query Tool each need their own read-only MariaDB account in production.
+Imports and rebuilds read their credentials from the job environment. See
+[database accounts](docs/database-accounts.md) for setup, deployment and rollback.
 
 The backend signs login sessions with `JWT_SECRET`. Set it to a private random value for
 `npm start` and deployment. To generate one locally, run `openssl rand -hex 32`.

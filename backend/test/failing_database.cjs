@@ -5,6 +5,9 @@ const assert = require("node:assert/strict");
 
 const failingPool = {
   async query(sql) {
+    if (sql === "SHOW GRANTS FOR CURRENT_USER()") {
+      return [[{ grant: "GRANT SELECT ON `wca`.* TO api_reader" }]];
+    }
     if (
       sql === "SELECT 1 FROM linkings LIMIT 1" ||
       sql === "SELECT 1 AS ok FROM best_ever_ranks LIMIT 1" ||

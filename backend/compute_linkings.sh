@@ -10,11 +10,7 @@ set -euo pipefail
 # Usage: ./compute_linkings.sh [--if-missing] [database]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "$SCRIPT_DIR/.env" ]; then
-  set -a
-  . "$SCRIPT_DIR/.env"
-  set +a
-fi
+. "$SCRIPT_DIR/maintenance_db.sh"
 
 IF_MISSING=0
 if [ "${1:-}" = "--if-missing" ]; then
@@ -22,11 +18,9 @@ if [ "${1:-}" = "--if-missing" ]; then
   shift
 fi
 
-DB_USER="${DB_USER:-root}"
-DB_PASS="${DB_PASS:-}"
 DB_NAME="${1:-${DB_NAME:-wca}}"
 
-db() { mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" "$@"; }
+db() { maintenance_db "$DB_NAME" "$@"; }
 
 if [ "$IF_MISSING" = "1" ]; then
   # Absent errors, which counts as missing just like an empty table.

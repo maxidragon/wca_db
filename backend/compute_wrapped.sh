@@ -11,11 +11,7 @@ set -euo pipefail
 # Usage: ./compute_wrapped.sh [--if-outdated] [database]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "$SCRIPT_DIR/.env" ]; then
-  set -a
-  . "$SCRIPT_DIR/.env"
-  set +a
-fi
+. "$SCRIPT_DIR/maintenance_db.sh"
 
 IF_OUTDATED=0
 if [ "${1:-}" = "--if-outdated" ]; then
@@ -23,13 +19,11 @@ if [ "${1:-}" = "--if-outdated" ]; then
   shift
 fi
 
-DB_USER="${DB_USER:-root}"
-DB_PASS="${DB_PASS:-}"
 DB_NAME="${1:-${DB_NAME:-wca}}"
 
 if [ "$IF_OUTDATED" = "1" ]; then
   VERSION="$(node -p 'require(process.argv[1]).wrappedCodeVersion()' "$SCRIPT_DIR/dist/wrapped/code_version.js")"
-  BUILT_BY="$(mariadb --user="$DB_USER" --password="$DB_PASS" "$DB_NAME" -Nse \
+  BUILT_BY="$(maintenance_db "$DB_NAME" -Nse \
     "SELECT table_comment FROM information_schema.tables
      WHERE table_schema = DATABASE() AND table_name = 'wrapped'")"
   if [ "$BUILT_BY" = "$VERSION" ]; then
