@@ -119,7 +119,7 @@ esac
     ...["persons", "competitions", "result_attempts", "events", "countries", "continents", "users", "rounds",
         "competition_events", "registrations", "linkings", "best_ever_ranks", "wrapped"].map((name) => "CREATE TABLE " + name + " ENGINE=InnoDB AS SELECT * FROM results;"),
   ].join("\n");
-  const ranks = "best\tperson_id\tevent_id\tworld_rank\tcontinent_rank\tcountry_rank\n15\t2001TEST01\t333\t1\t1\t1\n";
+  const ranks = "best\tperson_id\tevent_id\tworld_rank\tcontinent_rank\tcountry_rank\n15\t2001TEST01\t333\t1\t0\t0\n";
   const zip = (file, contents) => {
     rmSync(path.join(dir, file), { force: true });
     for (const [name, value] of Object.entries(contents)) write(name, value);
@@ -159,6 +159,8 @@ esac
   results(ranks.replace("world_rank", "wrong"));
   await blocked(run());
   results(ranks.replace("2001TEST01", "bad field"));
+  await blocked(run());
+  results(ranks.replace("\t1\t0\t0", "\t0\t1\t1"));
   await blocked(run());
   results(ranks.replace("333", "a".repeat(33)));
   await blocked(run());

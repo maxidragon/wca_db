@@ -153,7 +153,8 @@ extract_ranks() (
     {
       for (i = 1; i <= 6; i++) {
         if (i == 2 || i == 3) continue
-        if (length($i) > 10 || $i !~ /^[0-9]+$/ || $i < 1 || $i > 2147483647) exit 1
+        # The export has rank 0 where a result has no continental or national rank.
+        if (length($i) > 10 || $i !~ /^[0-9]+$/ || (i < 5 && $i < 1) || $i > 2147483647) exit 1
       }
       print
     }
