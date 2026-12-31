@@ -8,6 +8,7 @@ import { getSchema } from "../../utils/utils";
 import { VscAdd, VscChromeClose } from "react-icons/vsc";
 import toast from "react-hot-toast";
 import ActionButtons from "./Components/ActionButtons";
+import { complete, type CompletionKind } from "./completion";
 
 /** A row of whatever the user's own SELECT returned: its columns are known only at runtime. */
 export type QueryResultRow = Record<string, unknown>;
@@ -97,147 +98,54 @@ const QueryPage: React.FC = () => {
       if (response.status === 200 && response.data) {
         const schemaData = response.data;
 
+        const { CompletionItemKind, CompletionItemInsertTextRule } = monaco.languages;
+        const kinds: Record<CompletionKind, number> = {
+          column: CompletionItemKind.Field,
+          table: CompletionItemKind.Class,
+          alias: CompletionItemKind.Variable,
+          keyword: CompletionItemKind.Keyword,
+          function: CompletionItemKind.Function,
+          join: CompletionItemKind.Reference,
+        };
+
         provider = monaco.languages.registerCompletionItemProvider("sql", {
-          triggerCharacters: [" ", ".", ","],
-          provideCompletionItems: (model, position) => {
-            const textUntilPosition = model.getValueInRange({
-              startLineNumber: 1,
-              startColumn: 1,
-              endLineNumber: position.lineNumber,
-              endColumn: position.column,
-            });
-
-            const word = model.getWordUntilPosition(position);
+          triggerCharacters: [" ", ".", ",", "("],
+          provideCompletionItems: (model, position, context) => {
+            const { start, end, items } = complete(
+              model.getValue(),
+              model.getOffsetAt(position),
+              schemaData
+            );
+            // A space opens the list only where a name is due. After a finished expression it
+            // would hold just keywords, and Enter would insert one instead of a new line.
+            if (
+              context.triggerCharacter === " " &&
+              items.every((item) => item.kind === "keyword")
+            ) {
+              return { suggestions: [] };
+            }
+            const from = model.getPositionAt(start);
+            const to = model.getPositionAt(end);
             const range = {
-              startLineNumber: position.lineNumber,
-              endLineNumber: position.lineNumber,
-              startColumn: word.startColumn,
-              endColumn: word.endColumn,
+              startLineNumber: from.lineNumber,
+              startColumn: from.column,
+              endLineNumber: to.lineNumber,
+              endColumn: to.column,
             };
-
-            const suggestions: Suggestion[] = [];
-            const keywords = [
-              "SELECT",
-              "FROM",
-              "WHERE",
-              "JOIN",
-              "LEFT JOIN",
-              "RIGHT JOIN",
-              "INNER JOIN",
-              "GROUP BY",
-              "ORDER BY",
-              "LIMIT",
-              "AS",
-              "ON",
-              "AND",
-              "OR",
-              "NOT",
-              "DISTINCT",
-            ];
-            keywords.forEach((kw) =>
-              suggestions.push({
-                label: kw,
-                kind: monaco.languages.CompletionItemKind.Keyword,
-                insertText: kw,
+            return {
+              suggestions: items.map((item, index): Suggestion => ({
+                label: { label: item.label, description: item.detail },
+                kind: kinds[item.kind],
+                insertText: item.insertText,
+                insertTextRules: item.snippet
+                  ? CompletionItemInsertTextRule.InsertAsSnippet
+                  : undefined,
+                filterText: item.filterText,
+                // Monaco sorts equal matches by text, so spell out the order.
+                sortText: String(index).padStart(5, "0"),
                 range,
-              })
-            );
-
-            const tableMatches = Array.from(
-              textUntilPosition.matchAll(/(?:FROM|JOIN)\s+(\w+)/gi)
-            );
-            const usedTables = tableMatches.map((m) => m[1]);
-            const lastTokens = textUntilPosition.match(/(\w+|\.)+/g) || [];
-            const lastToken = lastTokens[lastTokens.length - 1] || "";
-            const tableDotMatch = lastToken.match(/^(\w+)\.$/);
-
-            if (tableDotMatch && schemaData[tableDotMatch[1]]) {
-              schemaData[tableDotMatch[1]].columns.forEach((col) => {
-                suggestions.push({
-                  label: col.name,
-                  kind: monaco.languages.CompletionItemKind.Field,
-                  insertText: col.name,
-                  detail: col.type,
-                  range,
-                });
-              });
-              return { suggestions };
-            }
-
-            const selectContext = /SELECT[\s\S]*$/i.test(textUntilPosition);
-            const lastChar = textUntilPosition.slice(-1);
-            if (
-              selectContext &&
-              (lastChar === " " ||
-                lastChar === "," ||
-                lastToken.toUpperCase() !== "FROM")
-            ) {
-              usedTables.forEach((t) => {
-                if (schemaData[t]) {
-                  schemaData[t].columns.forEach((col) => {
-                    suggestions.push({
-                      label: col.name,
-                      kind: monaco.languages.CompletionItemKind.Field,
-                      insertText: col.name,
-                      detail: `${t}.${col.name}`,
-                      range,
-                    });
-                  });
-                }
-              });
-            }
-
-            if (
-              /WHERE\s*$|AND\s*$|ON\s*$|GROUP\s+BY\s*$|ORDER\s+BY\s*$/i.test(
-                textUntilPosition
-              )
-            ) {
-              usedTables.forEach((t) => {
-                if (schemaData[t]) {
-                  schemaData[t].columns.forEach((col) => {
-                    suggestions.push({
-                      label: col.name,
-                      kind: monaco.languages.CompletionItemKind.Field,
-                      insertText: col.name,
-                      detail: `${t}.${col.name}`,
-                      range,
-                    });
-                  });
-                }
-              });
-            }
-
-            if (/FROM\s*$|JOIN\s*$/i.test(textUntilPosition)) {
-              Object.keys(schemaData).forEach((table) => {
-                suggestions.push({
-                  label: table,
-                  kind: monaco.languages.CompletionItemKind.Class,
-                  insertText: table,
-                  detail: "table",
-                  range,
-                });
-              });
-            }
-
-            if (
-              /SELECT\s*$/i.test(textUntilPosition) ||
-              lastToken === "," ||
-              selectContext
-            ) {
-              Object.entries(schemaData).forEach(([tableName, table]) => {
-                table.columns.forEach((col) => {
-                  suggestions.push({
-                    label: col.name,
-                    kind: monaco.languages.CompletionItemKind.Field,
-                    insertText: col.name,
-                    detail: `${col.name} (${tableName})`,
-                    range,
-                  });
-                });
-              });
-            }
-
-            return { suggestions };
+              })),
+            };
           },
         });
       } else if (response.status !== 401) {
@@ -475,7 +383,12 @@ const QueryPage: React.FC = () => {
                 )
               );
             }}
-            options={{ minimap: { enabled: false }, fontSize: 14 }}
+            options={{
+              minimap: { enabled: false },
+              fontSize: 14,
+              // Words already in the query would fill the list wherever the schema has nothing.
+              wordBasedSuggestions: "off",
+            }}
           />
         </div>
       ) : (
