@@ -34,7 +34,8 @@ Protected API routes set `Cache-Control: private, no-store` before checking cred
 - After `alias.` or `table.` only that table's columns are listed. A column that several joined tables share is inserted with its table, since the bare name would be ambiguous.
 - After `JOIN`, tables that can be joined to the ones already there come first. After `ON`, whole conditions are offered. These are guesses from the column names (`event_id` to `events.id`, `person_id` to `persons.wca_id`), not foreign keys.
 - `GROUP BY`, `HAVING` and `ORDER BY` also offer the names given in the SELECT list.
-- Nothing is offered inside strings, comments, parameters or `LIMIT`, or where you name an alias. A space opens the list only where a table, a column or a join condition is due, so Enter after a finished expression still starts a new line.
+- Event, round type and format IDs are offered with their names after `=`, `!=`, `<>` and in an `IN` list, inside quotes or before them, for `event_id`, `round_type_id`, `format_id` and the `id` of those tables. Typing part of the name finds the ID too.
+- Nothing is offered inside other strings, comments, parameters or `LIMIT`, or where you name an alias. A space opens the list only where a table, a column or a join condition is due, so Enter after a finished expression still starts a new line.
 
 ## What a query may do
 
@@ -63,7 +64,7 @@ The backend tracks active operations in memory per process. A page and its simul
 
 `POST /api/query/export` (authenticated) takes `{ "query": "…" }` and answers with the whole result as a CSV attachment: UTF-8 with a byte order mark (so Excel reads names outside ASCII correctly), a header row, CRLF line endings, fields quoted only when they hold a comma, a quote or a line break, and NULL as an empty field. It applies the same checks and errors as `POST /api/query`. An export over 100,000 data rows or 32 MiB returns 400 before the download starts. The byte limit includes the byte order mark, header, quoting and line endings.
 
-`GET /api/schema` (authenticated) returns every table of the database with its columns and their types, for autocompletion.
+`GET /api/schema` (authenticated) returns every table of the database with its columns and their types, for autocompletion. `events`, `round_types` and `formats` also carry `values`, their rows as `{ id, name }` in rank order, read from the database so a new event shows up with the next import.
 
 `GET /api/metadata` (not authenticated) returns the developer export's `export_timestamp`, or 404 before the first import.
 

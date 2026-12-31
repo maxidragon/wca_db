@@ -164,6 +164,57 @@ test("names that need backticks get them, and typed ones are replaced", () => {
   assert.deepEqual(items.map((i) => i.insertText), ["`condition`", "`plain`"]);
 });
 
+test("event, round type and format IDs are offered where they are compared", () => {
+  const lookups = {
+    ...schema,
+    results: table("id person_id event_id round_type_id best"),
+    events: { ...schema.events, values: [{ id: "333", name: "3x3x3 Cube" }, { id: "333bf", name: "3x3x3 Blindfolded" }] },
+    round_types: { ...table("id name"), values: [{ id: "f", name: "Final" }] },
+  };
+  const values = (sql) => {
+    const offset = sql.indexOf("|");
+    const text = sql.replace("|", "");
+    const { start, end, items } = complete(text, offset, lookups);
+    const picked = items.filter((item) => item.kind === "value");
+    return { items, applied: picked.map((item) => text.slice(0, start) + item.insertText + text.slice(end)) };
+  };
+  const from = "SELECT * FROM results r WHERE ";
+  for (const [typed, expected] of [
+    ["event_id = '|'", "event_id = '333'"],
+    ["event_id = '33|'", "event_id = '333'"],
+    ["event_id = '3|33bf'", "event_id = '333'"],
+    ["event_id = '|", "event_id = '333'"],
+    ["event_id = '|\nORDER BY best", "event_id = '333'\nORDER BY best"],
+    ['r.event_id != "|"', 'r.event_id != "333"'],
+    ["event_id = |", "event_id = '333'"],
+    ["event_id = 33|", "event_id = '333'"],
+    ["event_id = 333b|", "event_id = '333'"],
+    ["event_id IN ('|')", "event_id IN ('333')"],
+    ["event_id NOT IN ('222', '|')", "event_id NOT IN ('222', '333')"],
+    ["event_id IN ('222', |)", "event_id IN ('222', '333')"],
+    ["round_type_id = '|'", "round_type_id = 'f'"],
+  ]) assert.equal(values(from + typed).applied[0], from + expected, typed);
+  assert.equal(values("SELECT * FROM events e WHERE e.id = '|'").applied.length, 2);
+  assert.equal(values("SELECT * FROM events WHERE id = '|'").applied.length, 2);
+  assert.equal(values(from + "event_id = 'blind|'").items[1].filterText, "333bf 3x3x3 Blindfolded");
+  // A join condition wants a column first.
+  assert.equal(values("SELECT * FROM events e JOIN results r ON e.id = |").items[0].kind, "column");
+
+  for (const sql of [
+    from + "person_id = '|'",
+    from + "id = '|'",
+    from + "best = 33|",
+    from + "event_id = '333'|",
+    from + "event_id = :event|",
+    from + "event_id = 'a;|'",
+    from + "r.best IN (event_id, '|')",
+    "SELECT '|'",
+    "'|'",
+    "DESCRIBE '|'",
+    "SELECT 1 -- event_id = '|'",
+  ]) assert.deepEqual(values(sql).items, [], sql);
+});
+
 test("any cursor position in unfinished SQL is handled", () => {
   const sql = "WITH a (x) AS (SELECT r.`best` FROM results r, (SELECT 1) t) SELECT a.*, CASE WHEN x IN (1, 2) THEN 'b' END /* c */ FROM a LEFT JOIN persons p ON (p.id = a.x) UNION SELECT 1 ORDER BY 1 LIMIT 5; DESC events";
   for (let end = 0; end <= sql.length; end++) {
