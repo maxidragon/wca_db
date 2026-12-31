@@ -4,7 +4,7 @@ The **Query Tool** (`/`, the home page) runs your own SQL against the imported W
 
 ## Using the page
 
-Write a query in the editor and click **Execute**. The editor completes table names, and column names once a table is named in the query or written as `table.`; the **Autocomplete** switch replaces the editor with a plain text box and is remembered in the browser. Results show 20 rows a page with **Previous** and **Next**, and the page counts the query's total rows. **Export CSV** downloads every row of the last executed query, not just the page on screen, as a CSV file named after the saved query; editing the query afterwards does not change what it exports until you execute again. **Clear** empties the editor and the results.
+Write a query in the editor and click **Execute**. The editor completes what fits at the cursor (see [Autocomplete](#autocomplete)); the **Autocomplete** switch replaces the editor with a plain text box and is remembered in the browser. Results show 20 rows a page with **Previous** and **Next**, and the page counts the query's total rows. **Export CSV** downloads every row of the last executed query, not just the page on screen, as a CSV file named after the saved query; editing the query afterwards does not change what it exports until you execute again. **Clear** empties the editor and the results.
 
 The browser loads Monaco from this site only when the Query Tool opens with autocomplete enabled or you turn it on. If the editor fails to load, the plain text box keeps the current SQL. **Ctrl+Enter** (**Cmd+Enter** on macOS) runs the query in either mode.
 
@@ -25,6 +25,16 @@ The tab keeps your **Keep me signed in for 7 days on this device** choice with t
 The browser sends credentials and `X-WCA-DB: browser` with API requests. Cookie requests require this custom header, and writes also require a trusted Origin. Tabs notify each other when the login changes and fetch the current profile from the backend. The API still accepts existing WCA bearer tokens and GET-only service tokens.
 
 Protected API routes set `Cache-Control: private, no-store` before checking credentials. This covers cookie sessions, bearer tokens and authentication errors. The backend still reuses cached computations for the current export.
+
+### Autocomplete
+
+`frontend/src/pages/QueryPage/completion.ts` reads the query around the cursor and decides what to offer. It handles unfinished SQL, and `npm test` in `frontend/` covers it without a browser.
+
+- Columns come from the tables of the SELECT the cursor is in, including tables named after the cursor, aliases, subqueries and CTEs. A subquery in an expression also sees the outer tables, by alias. Before there is a `FROM`, every column in the database is listed once.
+- After `alias.` or `table.` only that table's columns are listed. A column that several joined tables share is inserted with its table, since the bare name would be ambiguous.
+- After `JOIN`, tables that can be joined to the ones already there come first. After `ON`, whole conditions are offered. These are guesses from the column names (`event_id` to `events.id`, `person_id` to `persons.wca_id`), not foreign keys.
+- `GROUP BY`, `HAVING` and `ORDER BY` also offer the names given in the SELECT list.
+- Nothing is offered inside strings, comments, parameters or `LIMIT`, or where you name an alias. A space opens the list only where a table, a column or a join condition is due, so Enter after a finished expression still starts a new line.
 
 ## What a query may do
 
