@@ -106,10 +106,11 @@ const QueryPage: React.FC = () => {
           keyword: CompletionItemKind.Keyword,
           function: CompletionItemKind.Function,
           join: CompletionItemKind.Reference,
+          value: CompletionItemKind.Value,
         };
 
         provider = monaco.languages.registerCompletionItemProvider("sql", {
-          triggerCharacters: [" ", ".", ",", "("],
+          triggerCharacters: [" ", ".", ",", "(", "'", '"'],
           provideCompletionItems: (model, position, context) => {
             const { start, end, items } = complete(
               model.getValue(),
@@ -388,6 +389,8 @@ const QueryPage: React.FC = () => {
               fontSize: 14,
               // Words already in the query would fill the list wherever the schema has nothing.
               wordBasedSuggestions: "off",
+              // Off in strings by default, where event and other IDs are completed.
+              quickSuggestions: { other: true, comments: false, strings: true },
             }}
           />
         </div>

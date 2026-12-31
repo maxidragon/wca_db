@@ -3,9 +3,12 @@
  * cursor can see and what kind of word fits there; it works on unfinished queries and never
  * rejects one. No Monaco in here, so it runs under the plain Node tests.
  */
-export type CompletionSchema = Record<string, { columns: { name: string; type: string }[] }>;
+export type CompletionSchema = Record<
+  string,
+  { columns: { name: string; type: string }[]; values?: { id: string; name: string }[] }
+>;
 
-export type CompletionKind = "column" | "table" | "alias" | "keyword" | "function" | "join";
+export type CompletionKind = "column" | "table" | "alias" | "keyword" | "function" | "join" | "value";
 
 export interface Completion {
   label: string;
@@ -363,6 +366,41 @@ function columnItems(sources: Source[]): Completion[] {
   );
 }
 
+/** The IDs that fit after `event_id =`, `events.id IN (` and the like. */
+function lookupValues(before: Token[], sources: Source[], schema: CompletionSchema): Completion[] {
+  let at = before.length - 1;
+  if (isSymbol(before[at], "(") || isSymbol(before[at], ",")) {
+    // Back over the values already listed, to the IN that opened the list.
+    while (isSymbol(before[at], ",") && before[at - 1]?.type === "value") at -= 2;
+    if (!isSymbol(before[at], "(") || !is(before[at - 1], "IN")) return [];
+    at -= 2;
+    if (is(before[at], "NOT")) at--;
+  } else if (["=", "!=", "<>"].some((operator) => isSymbol(before[at], operator))) {
+    at--;
+  } else return [];
+
+  const column = before[at];
+  if (!isName(column)) return [];
+  const owner = isSymbol(before[at - 1], ".") ? before[at - 2] : undefined;
+  const table = Object.keys(schema).find((name) => {
+    if (!schema[name].values) return false;
+    if (same(column.name, `${singular(name)}_id`)) return true;
+    if (!same(column.name, "id")) return false;
+    const owners = owner
+      ? [find(sources, owner.name)]
+      : sources.filter((s) => s.columns.some((c) => same(c.name, "id")));
+    return owners.length === 1 && owners[0]?.table === name;
+  });
+  return (table ? schema[table].values! : []).map(({ id, name }) => ({
+    label: id,
+    kind: "value",
+    insertText: `'${id}'`,
+    detail: name,
+    // So that typing "pyra" or "blind" finds the event too.
+    filterText: `${id} ${name}`,
+  }));
+}
+
 const keywordItems = (keywords: string[]): Completion[] =>
   keywords.map((label) => ({ label, kind: "keyword", insertText: label }));
 
@@ -377,12 +415,15 @@ const functionItems: Completion[] = FUNCTIONS.map((name) => ({
 export function complete(sql: string, offset: number, schema: CompletionSchema): CompletionResult {
   const none: CompletionResult = { start: offset, end: offset, items: [] };
   const { tokens: all, blocked } = tokenize(sql);
-  if (blocked.some(([start, end]) => {
+  const inside = blocked.find(([start, end]) => {
     // The end of a closed string is outside it; the end of a line comment is not.
     const open = /^(--|#)/.test(sql.slice(start, end)) ||
       (end === sql.length && !/^(['"])[\s\S]*\1$|^\/\*[\s\S]*\*\/$/.test(sql.slice(start, end)));
     return offset > start && (offset < end || (open && offset === end));
-  })) return none;
+  });
+  const string = inside && all.find((t) => t.start === inside[0]);
+  // Only a value's ID or name can be completed in a string, and those are plain words.
+  if (inside && (!string || !/^[\w -]*$/.test(sql.slice(string.start + 1, offset)))) return none;
 
   nameDottedWords(all);
   const from = all.filter((t) => t.text === ";" && t.end <= offset).pop()?.end ?? 0;
@@ -391,7 +432,9 @@ export function complete(sql: string, offset: number, schema: CompletionSchema):
 
   // The word being typed says nothing yet: left in, `FROM results WH` would alias results as WH.
   const current = tokens.find((t) => t.type !== "symbol" && t.start < offset && t.end >= offset);
-  if (current?.type === "value") return none;
+  // An event ID can start like a number: `event_id = 33`.
+  const number = current?.type === "value" && /^\d/.test(current.text);
+  if (current?.type === "value" && !number && !string) return none;
   tokens = tokens.filter((t) => t !== current);
   const range = {
     start: current?.start ?? offset,
@@ -425,8 +468,9 @@ export function complete(sql: string, offset: number, schema: CompletionSchema):
     ];
   };
 
+  if ((string || number) && !previous) return none;
   if (!previous) return result(keywordItems(["SELECT", "WITH", "DESCRIBE"]));
-  if (is(before[0], "DESC", "DESCRIBE")) return result(before.length === 1 ? tableItems(new Map()) : []);
+  if (is(before[0], "DESC", "DESCRIBE")) return string || number ? none : result(before.length === 1 ? tableItems(new Map()) : []);
 
   // Walk in from the outermost query to the cursor, collecting what each level makes visible.
   let group = nest(tokens, to + 1);
@@ -467,6 +511,19 @@ export function complete(sql: string, offset: number, schema: CompletionSchema):
     }
     group = inner;
   }
+
+  const values = lookupValues(before, sources, schema);
+  if (string) {
+    const quoteMark = sql[string.start];
+    const end = offset + /^\w*/.exec(sql.slice(offset))![0].length;
+    const close = sql[end] === quoteMark ? "" : quoteMark;
+    return {
+      start: string.start + 1,
+      end,
+      items: values.map((item) => ({ ...item, insertText: item.label + close })),
+    };
+  }
+  if (number) return result(values);
 
   if (isSymbol(previous, ".")) {
     const owner = before[before.length - 2];
@@ -536,7 +593,8 @@ export function complete(sql: string, offset: number, schema: CompletionSchema):
     ]));
   }
 
-  const items: Completion[] = [];
+  // In a join condition the other side is far more likely a column.
+  const items: Completion[] = clause === "ON" ? [] : [...values];
   if (is(previous, "ON") || (clause === "ON" && is(previous, "AND"))) {
     // The join being written is the last source named before the cursor.
     const written = reader.sources(branch.filter((item) => item.end <= range.start), ctes);
@@ -577,6 +635,7 @@ export function complete(sql: string, offset: number, schema: CompletionSchema):
       items.push({ label: name, kind: "column", insertText: quote(name), detail });
     }
   }
+  if (clause === "ON") items.push(...values);
   items.push(...functionItems);
   items.push(...keywordItems([
     ...(is(previous, "SELECT") ? ["DISTINCT"] : []),

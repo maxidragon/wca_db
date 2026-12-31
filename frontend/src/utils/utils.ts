@@ -5,7 +5,14 @@ export interface SchemaColumn {
   type: string;
 }
 
-export type DatabaseSchema = Record<string, { columns: SchemaColumn[] }>;
+export type DatabaseSchema = Record<
+  string,
+  {
+    columns: SchemaColumn[];
+    /** The rows of a small lookup table such as `events`. */
+    values?: { id: string; name: string }[];
+  }
+>;
 
 export const getMetadata = async () => {
   try {

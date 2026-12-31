@@ -19,7 +19,7 @@ test("the SQL editor, completions and worker work without a CDN", async (t) => {
   const responses = {
     "/server/auth/session": { userInfo: { wcaUserId: 7, username: "Test", roles: [] } },
     "/server/api/metadata": { export_timestamp: "2001-01-01" },
-    "/server/api/schema": { example_table: { columns: [{ name: "example_field", type: "int" }] } },
+    "/server/api/schema": { example_table: { columns: [{ name: "example_field", type: "int" }] }, events: { columns: [], values: [{ id: "abc", name: "Example event" }] } },
     "/server/api/query": { rows: [], total: 0, page: 1, pageSize: 20 },
   };
   page.on("pageerror", (error) => errors.push(error.message));
@@ -57,8 +57,12 @@ test("the SQL editor, completions and worker work without a CDN", async (t) => {
     assert.equal(new URL(worker.url()).origin, origin);
     assert.equal(await worker.evaluate(() => typeof self.onmessage), "function");
   }
+  // Monaco does not suggest in strings unless told to, and it closes the quote itself.
+  await page.keyboard.type(" WHERE event_id = 'exam");
+  await page.locator(".suggest-widget.visible").getByText("Example event").waitFor();
+  await page.keyboard.press("Tab");
   await toggle.click();
-  assert.equal(await plain.inputValue(), queries[0]);
+  assert.equal(await plain.inputValue(), queries[0] + " WHERE event_id = 'abc'");
 
   // If the local chunk fails, keep the query editable without a CDN fallback.
   await page.route("**/localEditor-*.js", (route) => route.abort());

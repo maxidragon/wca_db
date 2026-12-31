@@ -327,6 +327,24 @@ test("the query user reads the app database, paginated", { skip: !socket }, asyn
   );
 });
 
+test("the schema carries the IDs of lookup tables in rank order", { skip: !socket }, async () => {
+  assert.equal((await getSchema(queryPool)).persons.values, undefined);
+  await admin.query(`CREATE TABLE ${database}.events (id VARCHAR(6) PRIMARY KEY, name VARCHAR(54), \`rank\` INT)`);
+  await admin.query(`CREATE TABLE ${database}.formats (id CHAR(1) PRIMARY KEY, name VARCHAR(50))`);
+  await admin.query(`CREATE TABLE ${database}.round_types (id CHAR(1) PRIMARY KEY)`);
+  try {
+    await admin.query(`INSERT INTO ${database}.events VALUES ('aaa', 'Second', 20), ('bbb', 'First', 10)`);
+    await admin.query(`INSERT INTO ${database}.formats VALUES ('z', 'Last'), ('a', 'Front')`);
+    const schema = await getSchema(queryPool);
+    assert.deepEqual(schema.events.values, [{ id: "bbb", name: "First" }, { id: "aaa", name: "Second" }]);
+    assert.deepEqual(schema.formats.values, [{ id: "a", name: "Front" }, { id: "z", name: "Last" }]);
+    // Without a name there is nothing to show, so the table is left as it is.
+    assert.equal(schema.round_types.values, undefined);
+  } finally {
+    await admin.query(`DROP TABLE ${database}.events, ${database}.formats, ${database}.round_types`);
+  }
+});
+
 test("rejecting duplicate columns on an empty result leaves the query pool usable", { skip: !socket }, async () => {
   const sql = "SELECT name, name FROM persons WHERE 0";
   await assert.rejects(runUserQuery(queryPool, sql + " LIMIT 1", 1, 1), /identical column names/);

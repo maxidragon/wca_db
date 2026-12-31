@@ -295,10 +295,17 @@ export async function exportUserQuery(
   return csv.subarray(0, bytes);
 }
 
+export interface SchemaTable {
+  columns: { name: string; type: string }[];
+  /** The rows of a small lookup table, so the editor can complete its IDs. */
+  values?: { id: string; name: string }[];
+}
+
+// Short lists that change with the export: the WCA adds and retires events.
+const LOOKUP_TABLES = ["events", "round_types", "formats"];
+
 /** Tables and columns of the database `pool` connects to, as far as its user can see them. */
-export async function getSchema(
-  pool: mysql.Pool
-): Promise<Record<string, { columns: { name: string; type: string }[] }>> {
+export async function getSchema(pool: mysql.Pool): Promise<Record<string, SchemaTable>> {
   const [tables] = await pool.query<RowDataPacket[]>(
     `SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()`
   );
@@ -309,10 +316,18 @@ export async function getSchema(
      ORDER BY TABLE_NAME, ORDINAL_POSITION`
   );
 
-  const schema: Record<string, { columns: { name: string; type: string }[] }> = {};
+  const schema: Record<string, SchemaTable> = {};
   for (const t of tables) schema[t.TABLE_NAME] = { columns: [] };
   for (const c of columns) {
     schema[c.TABLE_NAME]?.columns.push({ name: c.COLUMN_NAME, type: c.DATA_TYPE });
+  }
+  for (const table of LOOKUP_TABLES) {
+    const names = new Set(schema[table]?.columns.map((c) => c.name));
+    if (!names.has("id") || !names.has("name")) continue;
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT id, name FROM ${table} ORDER BY ${names.has("rank") ? "`rank`, " : ""}id LIMIT 100`
+    );
+    schema[table].values = rows.map(({ id, name }) => ({ id: String(id), name: String(name) }));
   }
   return schema;
 }
