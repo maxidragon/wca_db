@@ -3,6 +3,9 @@
 const mysql = require("mysql2/promise");
 const assert = require("node:assert/strict");
 
+// The error mysql2 gives when its queue is full.
+const queueFull = () => Object.assign(new Error("Queue limit reached."), { code: "POOL_ENQUEUELIMIT" });
+
 const failingPool = {
   async query(sql) {
     if (sql === "SHOW GRANTS FOR CURRENT_USER()") {
@@ -15,12 +18,12 @@ const failingPool = {
     ) {
       if (!full) return [[{ ok: 1 }]];
     }
-    if (full) throw new Error("Queue limit reached.");
+    if (full) throw queueFull();
     throw new Error("Table 'fixture.internal_table' doesn't exist");
   },
   pool: {
     getConnection(done) {
-      done(new Error(full ? "Queue limit reached." : "Invalid query"));
+      done(full ? queueFull() : new Error("Invalid query"));
     },
   },
 };

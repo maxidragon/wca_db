@@ -1,7 +1,8 @@
 import { loader } from "@monaco-editor/react";
-import * as monaco from "monaco-editor/esm/vs/editor/edcore.main.js";
-import "monaco-editor/esm/vs/basic-languages/sql/sql.contribution.js";
-import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker.js?worker";
+import * as monaco from "monaco-editor/editor";
+import "monaco-editor/features/register.all";
+import "monaco-editor/languages/definitions/sql/register";
+import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 
 // Configure the React loader before the first editor mounts. Otherwise it
 // injects a script from its default CDN. Basic SQL uses the core editor worker.

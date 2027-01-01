@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { backendRequest } from "../../utils/request";
-import type { Monaco } from "@monaco-editor/react";
-import type { IDisposable } from "monaco-editor";
+import type { IDisposable, languages } from "monaco-editor";
 import { useSearchParams } from "react-router-dom";
 import { useSavedList } from "../../utils/useSavedList";
 import { getSchema } from "../../utils/utils";
@@ -12,15 +11,6 @@ import { complete, type CompletionKind } from "./completion";
 
 /** A row of whatever the user's own SELECT returned: its columns are known only at runtime. */
 export type QueryResultRow = Record<string, unknown>;
-
-// Taken from the provider monaco itself expects, so the suggestions this page builds cannot
-// drift from what it accepts.
-type CompletionProvider = Parameters<
-  Monaco["languages"]["registerCompletionItemProvider"]
->[1];
-type Suggestion = NonNullable<
-  Awaited<ReturnType<NonNullable<CompletionProvider["provideCompletionItems"]>>>
->["suggestions"][number];
 
 // What every request asks for. The pageSize state follows the response instead, which for a
 // query with its own LIMIT is its row count, so it must not be sent back as the next request's.
@@ -134,7 +124,7 @@ const QueryPage: React.FC = () => {
               endColumn: to.column,
             };
             return {
-              suggestions: items.map((item, index): Suggestion => ({
+              suggestions: items.map((item, index): languages.CompletionItem => ({
                 label: { label: item.label, description: item.detail },
                 kind: kinds[item.kind],
                 insertText: item.insertText,
