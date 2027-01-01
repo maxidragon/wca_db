@@ -166,6 +166,46 @@ test("the Query Tool refuses statements other than SELECT and DESC", async () =>
   await assert.rejects(runUserQuery(fakePool, "SELECT 1 LIMIT 101", 1, 50), /LIMIT cannot exceed 100/);
 });
 
+test("the Query Tool refuses variables and executable comments", async () => {
+  const fakePool = { query: async () => assert.fail("nothing should reach the database") };
+  for (const sql of [
+    "SELECT @n := 1",
+    "SELECT @`n`",
+    "SELECT @@version",
+    "SELECT 1 INTO @n",
+    "WITH x AS (SELECT @n) SELECT * FROM x",
+    "DESC persons @n",
+    "SELECT /*! 1 */",
+    "SELECT /*M!100100 1 */",
+    // Quotes inside a comment open no string, and a string ends where MariaDB ends it.
+    "SELECT 1 /* ' */, @n /* ' */",
+    "SELECT 1 -- '\n, @n -- '",
+    "SELECT 1 # '\n, @n # '",
+    "SELECT 'it''s', @n",
+    "SELECT '\\\\', @n, ''",
+    "SELECT 1--'1', @n, '1'",
+    "SELECT 1 --\u00a0@n",
+    "SELECT '@n",
+  ]) {
+    await assert.rejects(runUserQuery(fakePool, sql, 1, 50), /Variables .* are not supported/, sql);
+    await assert.rejects(exportUserQuery(fakePool, sql), /Variables .* are not supported/, sql);
+  }
+});
+
+test("the Query Tool accepts @ in text, quoted names and comments", async () => {
+  for (const sql of [
+    "SELECT id FROM persons WHERE name LIKE '%@%'",
+    `SELECT id AS "a@b" FROM persons`,
+    "SELECT id AS `a@b` FROM persons",
+    "SELECT 'it''s @', '\\'@' FROM persons",
+    "SELECT id /* @ */ FROM persons -- @\n# @",
+  ]) {
+    const fakePool = streamingPool();
+    await exportUserQuery(fakePool, sql);
+    assert.equal(fakePool.sent.length, 1, sql);
+  }
+});
+
 test("an export runs one statement under the time limit, capped one row past the export limit", async () => {
   const fakePool = streamingPool();
   const { sent } = fakePool;

@@ -160,6 +160,16 @@ export interface UserQueryResult {
   total: number;
 }
 
+// Strings, quoted names and plain comments, skipped the way MariaDB reads them: `--` opens a
+// comment only before a space or a control character, and /*! and /*M! hold SQL that runs.
+const SQL_LITERALS_AND_COMMENTS =
+  /'(?:[^'\\]|\\[\s\S]|'')*'|"(?:[^"\\]|\\[\s\S]|"")*"|`(?:[^`]|``)*`|--(?=[\x00-\x20\x7f]|$)[^\n]*|#[^\n]*|\/\*(?!M?!)[\s\S]*?\*\//g;
+
+/** Whether a query names a variable (`@name`, `@@name`) or has a comment MariaDB would run. */
+function usesVariables(sql: string): boolean {
+  return /@|\/\*M?!/.test(sql.replace(SQL_LITERALS_AND_COMMENTS, " "));
+}
+
 /**
  * Checks a Query Tool query and sorts it by how it may run: DESC as written, a SELECT with its
  * own LIMIT as written (at most 100 rows), any other SELECT with a LIMIT the server appends.
@@ -168,6 +178,12 @@ function prepareUserQuery(q: string) {
   if (!validateQuery(q)) {
     throw new QueryInputError(
       "Only SELECT (with optional WITH) and DESC/DESCRIBE statements allowed"
+    );
+  }
+
+  if (usesVariables(q)) {
+    throw new QueryInputError(
+      "Variables (@name) and executable comments (/*! */) are not supported. Use a window function such as ROW_NUMBER() for running values, and quote text that contains @."
     );
   }
 
