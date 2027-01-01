@@ -120,6 +120,15 @@ async function logIn(req: Request, res: Response, session: { audience?: string }
   }
 }
 
+declare global {
+  namespace Express {
+    interface Request {
+      /** Set by `ensureAuthenticated`: the session's claims, or `SERVICE_USER`. */
+      user?: unknown
+    }
+  }
+}
+
 /** Set as `req.user` for a service-token request; it carries no WCA account. */
 export const SERVICE_USER = Object.freeze({ service: true as const })
 
