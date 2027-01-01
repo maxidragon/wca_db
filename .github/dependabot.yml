@@ -24,6 +24,12 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 14
+    # The types follow the Node version in the workflows (22): newer ones would
+    # let code use APIs the runtime lacks. Bump both by hand, together.
+    ignore:
+      - dependency-name: '@types/node'
+        update-types:
+          - version-update:semver-major
     groups:
       dev-tooling:
         dependency-type: development
