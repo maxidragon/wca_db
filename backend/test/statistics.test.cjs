@@ -1173,7 +1173,7 @@ test("the pair queue shares chunks, rejects overflow and frees slots after failu
 test("a full pool during the stored lookup does not trigger a live computation", async () => {
   const { pool, state, computations } = fakeStatisticsPool();
   const service = createStatisticsService(pool);
-  state.storedError = new Error("Queue limit reached.");
+  state.storedError = Object.assign(new Error("Queue limit reached."), { code: "POOL_ENQUEUELIMIT" });
   await assert.rejects(service.get({}), state.storedError);
   assert.equal(computations(), 0);
   state.storedError = undefined;

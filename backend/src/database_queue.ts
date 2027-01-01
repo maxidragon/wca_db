@@ -7,10 +7,10 @@ export function poolLimits(connectionLimit: number) {
 export class QueueFullError extends Error {}
 
 export function isQueueFull(error: unknown): boolean {
-  // mysql2 rejects both query() and getConnection() with a plain Error, no code.
-  // Leave SQL errors with a server error code to the usual diagnostics.
+  // mysql2 rejects both query() and getConnection() with this code. It never
+  // reaches the server, so SQL errors keep their own codes and diagnostics.
   return (
     error instanceof QueueFullError ||
-    (error instanceof Error && !("code" in error) && error.message === "Queue limit reached.")
+    (error instanceof Error && "code" in error && error.code === "POOL_ENQUEUELIMIT")
   );
 }
